@@ -3,6 +3,8 @@ using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Netdocs.Abstractions;
 using Netdocs.Cli.Cms;
@@ -29,6 +31,7 @@ public sealed class DevServer(
     private readonly ILogger _log = loggerFactory.CreateLogger("serve");
     private readonly CmsServer? _cms = cms ? new CmsServer(configPath, config, options, registry, loggerFactory) : null;
     private readonly SemaphoreSlim _buildLock = new(1, 1);
+    private CancellationToken _stopping;
 
     public async Task RunAsync()
     {
@@ -41,7 +44,10 @@ public sealed class DevServer(
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls($"http://localhost:{listenPort}");
+        // Open browser tabs keep connections alive; don't wait on them when stopping.
+        builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(2));
         var app = builder.Build();
+        _stopping = app.Lifetime.ApplicationStopping;
 
         app.UseWebSockets();
         app.Map("/__livereload", HandleWebSocket);
@@ -128,9 +134,10 @@ public sealed class DevServer(
         try
         {
             while (socket.State == WebSocketState.Open)
-                await socket.ReceiveAsync(buffer, CancellationToken.None);
+                await socket.ReceiveAsync(buffer, _stopping);
         }
         catch (WebSocketException) { }
+        catch (OperationCanceledException) { }
         finally { lock (_clientsLock) _clients.Remove(socket); }
     }
 

@@ -222,12 +222,16 @@ function blockMenu(position: () => number, onPick: () => void, pick?: (id: strin
     list.replaceChildren();
     const term = filter.value.toLowerCase();
     let group = '';
+    if (copiedBlock && (!term || 'paste'.includes(term))) {
+      list.append(button('📋 Paste copied block', 'Paste the copied block', () => { onPick(); if (copiedBlock) void insert(position(), copiedBlock, false); }, 'ndcms-insert__item'));
+    }
     for (const t of insertTemplates.filter((x) => !term || x.label.toLowerCase().includes(term) || x.group.toLowerCase().includes(term))) {
       if (t.group !== group) { group = t.group; list.append(el('div', { class: 'ndcms-insert__group' }, group)); }
       list.append(button(t.label, t.label, () => { onPick(); if (pick) pick(t.id); else void insertTemplate(position(), t.id); }, 'ndcms-insert__item'));
     }
   };
   filter.addEventListener('input', draw);
+  filter.addEventListener('focus', draw);
   filter.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); list.querySelector<HTMLButtonElement>('.ndcms-insert__item')?.click(); }
     if (e.key === 'Escape') onPick();
@@ -274,6 +278,7 @@ async function enterEditMode() {
     document.documentElement.classList.add('ndcms-editing');
     renderToolbar();
     renderBlocks();
+    bindBlockDrag(article);
     attachMetadataEditors();
   } catch (e) {
     alertError(e);
@@ -454,7 +459,13 @@ function renderBlock(block: EditorBlock, index: number): HTMLElement {
   block.el = wrapper;
   block.content = content;
 
+  const handle = el('span', { class: 'ndcms-block__handle', draggable: 'true', title: 'Drag to move' }, '⠿');
+  // Selecting the block on mousedown shifts it, which cancels the drag.
+  handle.addEventListener('mousedown', (e) => e.stopPropagation());
+  handle.addEventListener('dragstart', (e) => startBlockDrag(e, index));
+  handle.addEventListener('dragend', endBlockDrag);
   const tools = el('div', { class: 'ndcms-block__tools' },
+    handle,
     el('span', { class: 'ndcms-block__kind' }, label(block.kind)),
   );
   if (!block.rich) tools.append(button('✎', 'Edit this block', () => openBlockEditor(index)));
@@ -463,6 +474,7 @@ function renderBlock(block: EditorBlock, index: number): HTMLElement {
     button('↑', 'Move up', () => move(index, -1)),
     button('↓', 'Move down', () => move(index, 1)),
     button('⧉', 'Duplicate', () => duplicate(index)),
+    button('📋', 'Copy block (Ctrl+C)', () => copyBlock(index)),
     button('🗑', 'Delete block', () => remove(index), 'ndcms-btn--danger'),
   );
 
@@ -621,6 +633,110 @@ function duplicate(index: number) {
   const b = state.blocks[index];
   state.blocks.splice(index + 1, 0, { ...b, original: null, changed: true, el: undefined, content: undefined });
   renderBlocks();
+}
+
+// --- Drag and drop, copy and paste ----------------------------------------------------------
+
+let dragFrom: number | null = null;
+let dropAt: number | null = null;
+let dropShadow: HTMLElement | null = null;
+let copiedBlock: string | null = null;
+
+function startBlockDrag(e: DragEvent, index: number) {
+  if (!state || !e.dataTransfer) return;
+  syncRichBlocks();
+  const block = state.blocks[index];
+  dragFrom = index;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', block.source);
+  if (block.el) {
+    e.dataTransfer.setDragImage(block.el, 20, 20);
+    requestAnimationFrame(() => block.el?.classList.add('ndcms-block--dragging'));
+  }
+}
+
+function endBlockDrag() {
+  dragFrom = null;
+  dropAt = null;
+  dropShadow?.remove();
+  dropShadow = null;
+  state?.blocks.forEach((b) => b.el?.classList.remove('ndcms-block--dragging'));
+}
+
+/** The gap a drop at `y` lands in: 0 is before the first block. */
+function dropGap(y: number): number {
+  if (!state) return 0;
+  const i = state.blocks.findIndex((b) => {
+    const r = b.el?.getBoundingClientRect();
+    return r ? y < r.top + r.height / 2 : false;
+  });
+  return i < 0 ? state.blocks.length : i;
+}
+
+function bindBlockDrag(article: HTMLElement) {
+  if (article.dataset.ndcmsDrag) return;
+  article.dataset.ndcmsDrag = '1';
+  article.addEventListener('dragover', (e) => {
+    if (!state || dragFrom === null) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const gap = dropGap(e.clientY);
+    if (gap === dragFrom || gap === dragFrom + 1) {
+      dropAt = null;
+      dropShadow?.remove();
+      dropShadow = null;
+      return;
+    }
+    dropAt = gap;
+    const blocks = state.blocks;
+    const above = blocks[gap - 1]?.el?.getBoundingClientRect();
+    const below = blocks[gap]?.el?.getBoundingClientRect();
+    const box = (below ?? above)!;
+    const y = above && below ? (above.bottom + below.top) / 2 : below ? below.top - 4 : above!.bottom + 4;
+    dropShadow ??= el('div', { class: 'ndcms-drop' });
+    if (!dropShadow.isConnected) document.body.append(dropShadow);
+    Object.assign(dropShadow.style, { left: `${box.left}px`, width: `${box.width}px`, top: `${y - 3}px` });
+  });
+  article.addEventListener('drop', (e) => {
+    if (!state || dragFrom === null) return;
+    e.preventDefault();
+    const from = dragFrom;
+    const gap = dropAt;
+    endBlockDrag();
+    if (gap === null) return;
+    const [b] = state.blocks.splice(from, 1);
+    const to = from < gap ? gap - 1 : gap;
+    state.blocks.splice(to, 0, b);
+    activeIndex = to;
+    renderBlocks();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!state || activeIndex === null || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'c') return;
+    if (isTyping(e.target) || !document.getSelection()?.isCollapsed) return;
+    e.preventDefault();
+    copyBlock(activeIndex);
+  });
+  document.addEventListener('paste', (e) => {
+    if (!state || isTyping(document.activeElement)) return;
+    const text = e.clipboardData?.getData('text/plain') || copiedBlock;
+    if (!text?.trim()) return;
+    e.preventDefault();
+    void insert(insertPosition(), text.trim(), false);
+  });
+}
+
+/** True when keys go into a text field or editable block rather than to the page. */
+function isTyping(target: EventTarget | null): boolean {
+  const t = target as HTMLElement | null;
+  return !!t?.closest?.('input, textarea, select, [contenteditable="true"], .cm-editor, .ndcms-panel, .ndcms-modal');
+}
+
+function copyBlock(index: number) {
+  if (!state) return;
+  syncRichBlocks();
+  copiedBlock = state.blocks[index].source;
+  void navigator.clipboard?.writeText(copiedBlock).catch(() => undefined);
+  updateStatus('Block copied');
 }
 
 function remove(index: number) {

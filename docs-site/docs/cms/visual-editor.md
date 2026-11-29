@@ -40,6 +40,8 @@ Click any paragraph, heading, list or quote and type. Selecting text brings up a
 - **🔗 Link** opens a picker that lists your pages, or takes any web address.
 - **☺ Icon** opens the icon browser (below).
 - In a list, Tab or ⇥ indents an item, and Shift+Tab or ⇤ outdents it.
+- Drag a block by its ⠿ handle to move it. A bar shows where it will drop.
+- 📋 or Ctrl+C copies the selected block. Ctrl+V pastes it after the selected block, and "Paste copied block" in a + menu pastes it there.
 - Task list boxes can be ticked right on the page.
 
 ### Icons

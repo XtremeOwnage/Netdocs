@@ -1,6 +1,6 @@
 /* In-page editor. Colors follow the Material palette of the page being edited (Material sets its
    color variables on body, so they are resolved on the editor's own elements, not on :root). */
-.ndcms-bar, .ndcms-panel, .ndcms-block, .ndcms-insert, .ndcms-format {
+.ndcms-bar, .ndcms-panel, .ndcms-block, .ndcms-insert, .ndcms-format, .ndcms-drop {
   --ndcms-accent: var(--md-primary-fg-color, #4051b5);
   --ndcms-accent-fg: var(--md-primary-bg-color, #fff);
   --ndcms-bg: var(--md-default-bg-color, #fff);
@@ -132,6 +132,18 @@ html.ndcms-editing body { padding-bottom: var(--ndcms-bar-h); }
 }
 .ndcms-block:hover > .ndcms-block__tools, .ndcms-block:focus-within > .ndcms-block__tools { display: flex; }
 .ndcms-block__tools .ndcms-btn { padding: 2px 6px; font-size: 12px; border-color: transparent; }
+.ndcms-block__handle { padding: 0 4px; cursor: grab; color: var(--ndcms-muted); font-size: 14px; user-select: none; }
+.ndcms-block__handle:active { cursor: grabbing; }
+.ndcms-block--dragging { opacity: 0.4; }
+.ndcms-drop {
+  position: fixed;
+  z-index: 20;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ndcms-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ndcms-accent) 25%, transparent), 0 4px 14px color-mix(in srgb, var(--ndcms-accent) 45%, transparent);
+  pointer-events: none;
+}
 .ndcms-block__kind { padding: 0 6px; color: var(--ndcms-muted); text-transform: uppercase; letter-spacing: 0.04em; font-size: 10px; }
 
 .ndcms-format {

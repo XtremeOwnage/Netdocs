@@ -127,6 +127,9 @@ Some plugins keep their data outside `appsettings.json`, and get their own edito
 Turning a plugin off writes `"enabled": false` and keeps its options, so turning it back on restores
 them.
 
+[External plugins](../development/external-plugins.md#cms-integration) can add their own entry,
+option form, insert menu blocks and block editor.
+
 ## Settings
 
 **Settings** edits the site name, URL, description, author, copyright and repository links, and has

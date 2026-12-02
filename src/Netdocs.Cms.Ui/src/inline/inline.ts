@@ -3,7 +3,7 @@
 // admonitions, tabs, code, diagrams and anything else open a form or the block's markdown source.
 // Saving sends only the changed blocks, so untouched markdown stays byte-for-byte the same.
 import './inline.css';
-import { api, cms, ApiError, type FrontMatter, type GeneratedInfo, type Json, type PageDocument, type RenderedBlock } from '../shared/api';
+import { api, cms, ApiError, type CmsExtension, type FrontMatter, type GeneratedInfo, type Json, type PageDocument, type RenderedBlock } from '../shared/api';
 import {
   admonitionTypes, codeLanguages, formatAdmonition, formatFence, formatTabs, htmlToMarkdown, insertTemplates,
   needsSourceEditing, parseAdmonition, parseFence, parseTabs, richKinds,
@@ -13,6 +13,7 @@ import {
   formatExpr, formatTimeline, fromIsoDate, parseExpr, parseTimeline, pickerFormat, toIsoDate,
   type Timeline, type TimelineExclusion, type TimelineInput, type TimelineOutput,
 } from '../shared/timeline';
+import { yamlHelpers, type NetdocsEditorApi, type PluginBlockEditor } from '../shared/editor-api';
 
 interface EditorBlock {
   /** Index of the original block in the file, or null for a new block. */
@@ -263,7 +264,7 @@ async function enterEditMode() {
   if (!article || !cms.path) return;
   updateStatus('Loading…');
   try {
-    const { page, blocks, generated } = await api.blocks(cms.path);
+    const [{ page, blocks, generated }] = await Promise.all([api.blocks(cms.path), loadExtensions()]);
     state = {
       page,
       blocks: mergeWrappers(blocks).map(toEditorBlock),
@@ -1174,6 +1175,9 @@ function editBlock(ctx: EditCtx, forceSource = false) {
     return;
   }
 
+  const pluginEditor = fence ? pluginEditors.get(fence.lang) : undefined;
+  if (fence && pluginEditor && openPluginEditor(ctx, fence, pluginEditor)) return;
+
   if (fence) {
     const lang = input(fence.lang, 'Start typing: python, yaml, bash, mermaid…');
     const langList = 'ndcms-langs';
@@ -1649,6 +1653,69 @@ function openTimelineEditor(ctx: EditCtx, fence: ReturnType<typeof parseFence> &
     }),
   })), ctx.nested);
   refreshRefs();
+}
+
+// --- Plugin editors (ICmsExtension) -------------------------------------------------------------
+
+const pluginEditors = new Map<string, PluginBlockEditor>();
+let extensionsLoaded: Promise<void> | null = null;
+
+const editorApi: NetdocsEditorApi = {
+  version: 1,
+  registerBlockEditor(editor) {
+    for (const f of editor.fences) pluginEditors.set(f, editor);
+  },
+  ui: {
+    el, button: (l, t, f, c) => button(l, t, f, c) as HTMLButtonElement, field, input, textarea, select, rowList,
+    checkbox: (checked, text) => {
+      const box = el('input', { type: 'checkbox' }) as HTMLInputElement;
+      box.checked = checked;
+      return { root: el('label', { class: 'ndcms-check' }, box, ' ' + text), input: box };
+    },
+  },
+  yaml: yamlHelpers,
+  admin: cms.admin,
+};
+(window as unknown as { netdocsCms: NetdocsEditorApi }).netdocsCms = editorApi;
+
+/** Loads plugin insert-menu blocks and editor scripts once per page. A broken script is skipped. */
+function loadExtensions(): Promise<void> {
+  return extensionsLoaded ??= (async () => {
+    let list: CmsExtension[];
+    try { list = (await api.extensions()).extensions; } catch { return; }
+    for (const x of list) {
+      for (const b of x.blocks) {
+        if (!insertTemplates.some((t) => t.id === b.id)) insertTemplates.push({ id: b.id, group: b.group, label: b.label, markdown: b.markdown });
+      }
+      if (x.stylesheet) document.head.append(el('link', { rel: 'stylesheet', href: x.stylesheet }));
+      if (!x.script) continue;
+      try {
+        const mod = await import(/* @vite-ignore */ x.script) as { default?: (cms: NetdocsEditorApi) => unknown };
+        if (typeof mod.default === 'function') await mod.default(editorApi);
+      } catch (e) {
+        console.warn(`Netdocs CMS: the ${x.name} editor did not load`, e);
+      }
+    }
+  })();
+}
+
+/** Opens a plugin's editor for a fence. False when the plugin declines or fails, so the code editor opens. */
+function openPluginEditor(ctx: EditCtx, fence: ReturnType<typeof parseFence> & object, editor: PluginBlockEditor): boolean {
+  try {
+    return editor.open({
+      lang: fence.lang, options: fence.options, code: fence.code, source: ctx.source, pagePath: state?.page.path ?? '',
+      apply: (code) => ctx.apply(formatFence({ ...fence, code })),
+      applySource: (md) => ctx.apply(md),
+      toSource: () => ctx.toSource(),
+      openPanel: (title, body, options) => openPanel(title, body, [
+        ...(options?.actions ?? []),
+        button('Edit source', 'Edit the raw markdown', () => ctx.toSource()),
+      ], options?.live, ctx.nested),
+    }) !== false;
+  } catch (e) {
+    console.warn(`Netdocs CMS: the ${fence.lang} editor failed`, e);
+    return false;
+  }
 }
 
 // --- Image blocks --------------------------------------------------------------------------------

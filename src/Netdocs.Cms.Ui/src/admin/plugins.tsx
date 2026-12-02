@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { api, type Abbreviation, type BlogAuthor, type FileFilterConfig, type Json, type PluginEntry } from '../shared/api';
 import { openIconPicker, openImagePicker } from '../shared/pickers';
-import { pluginAliases, pluginCatalog, pluginDocUrl, type OptionSpec, type PluginInfo } from './plugin-catalog';
+import { addExtensionPlugins, pluginAliases, pluginCatalog, pluginDocUrl, type OptionSpec, type PluginInfo } from './plugin-catalog';
 import { navigate } from './router';
 import { ChipInput, CodeEditor, Field, Loading, confirmAction, toast, useAction, useLoad } from './ui';
 
@@ -14,7 +14,11 @@ const infoFor = (name: string): PluginInfo =>
   pluginCatalog.find((p) => p.name === canonical(name)) ?? { name, icon: '🔌', label: name, summary: 'A plugin this screen has no form for. Edit its options as JSON.', doc: '', options: [] };
 
 export function PluginsScreen(props: { name: string | null }) {
-  const { data, error, setData } = useLoad(() => api.plugins());
+  const { data, error, setData } = useLoad(async () => {
+    // Plugins that describe themselves to the CMS, external ones included.
+    try { addExtensionPlugins((await api.extensions()).extensions); } catch { /* older server */ }
+    return api.plugins();
+  });
   const { busy, run } = useAction();
   const [filter, setFilter] = useState('');
   if (!data) return <Loading error={error} />;

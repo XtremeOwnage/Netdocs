@@ -78,6 +78,92 @@ your site's `plugins/` folder. Set `<Private>false</Private>` /
 `<ExcludeAssets>runtime</ExcludeAssets>` on the `Netdocs.Abstractions` reference so you
 don't ship a duplicate copy of the contract assembly.
 
+## CMS integration
+
+Implement `ICmsExtension` to describe the plugin to the local CMS (`netdocs serve`). The CMS
+reads it without calling `Configure`, so the plugin shows on the Plugins screen even before the
+site enables it.
+
+| Property | Purpose |
+| --- | --- |
+| `Label`, `Icon`, `Summary`, `DocsUrl` | Plugins screen entry. |
+| `Options` | Options edited as a form. Types: `bool`, `int`, `string`, `select`, `list`, `color`. Other options stay editable as JSON. |
+| `Fences` | Fence info words the plugin handles. |
+| `Blocks` | Insert menu entries. The markdown is inserted as written. |
+| `EditorScript` | ES module source the in-page editor imports. |
+| `EditorStylesheet` | CSS added to the page in edit mode. |
+
+```csharp
+public sealed class GreetingPlugin : IPlugin, IMarkdownPreprocessor, ICmsExtension
+{
+    public string Name => "my-plugin";
+    public int Order => 30;
+
+    public void Configure(IPluginContext ctx) { }
+
+    public Task<string> ProcessAsync(Page page, string markdown, SiteContext site, CancellationToken ct) =>
+        Task.FromResult(markdown);
+
+    public CmsExtensionInfo GetCmsInfo() => new()
+    {
+        Label = "Greeting",
+        Icon = "👋",
+        Summary = "Renders ```greeting blocks.",
+        Options = [new CmsOption("greeting", "Greeting text") { Default = "hi" }],
+        Fences = ["greeting"],
+        Blocks = [new CmsBlockTemplate("greeting", "Greeting", "```greeting\nname: World\n```")],
+        EditorScript = ReadResource("editor.js"),
+    };
+
+    private static string ReadResource(string name)
+    {
+        using var stream = typeof(GreetingPlugin).Assembly.GetManifestResourceStream(name)!;
+        return new StreamReader(stream).ReadToEnd();
+    }
+}
+```
+
+Embed the script with `<EmbeddedResource Include="editor.js" LogicalName="editor.js" />`.
+
+### Editor scripts
+
+The script's default export is called with the editor API, which is also available as
+`window.netdocsCms`. `registerBlockEditor` takes the fence info words and an `open` function.
+`open` gets the block and returns `false` to fall back to the markdown editor.
+
+```js
+export default function (cms) {
+  const { el, field, input } = cms.ui;
+  cms.registerBlockEditor({
+    fences: ['greeting'],
+    open(ctx) {
+      let data;
+      try { data = cms.yaml.parse(ctx.code) ?? {}; } catch { return false; }
+      const name = input(data.name ?? '', 'Name');
+      ctx.openPanel('Greeting', el('div', {}, field('Name', name)), {
+        live: () => ctx.apply(cms.yaml.stringify({ ...data, name: name.value })),
+      });
+    },
+  });
+}
+```
+
+| Member | Purpose |
+| --- | --- |
+| `version` | API version, currently `1`. |
+| `registerBlockEditor({ fences, open })` | Opens `open(ctx)` for blocks with these fence info words. |
+| `ctx.lang`, `ctx.options`, `ctx.code`, `ctx.source`, `ctx.pagePath` | The block and the page. |
+| `ctx.apply(code)` | Replaces the content between the fences and redraws the block. |
+| `ctx.applySource(markdown)` | Replaces the whole block. |
+| `ctx.openPanel(title, body, { actions, live })` | Opens the side panel. `live` runs after each change and on close. |
+| `ctx.toSource()` | Opens the block in the markdown editor. |
+| `ui.el`, `ui.button`, `ui.field`, `ui.input`, `ui.textarea`, `ui.select`, `ui.checkbox`, `ui.rowList` | Form helpers with the editor's styling. |
+| `yaml.parse(text)`, `yaml.stringify(value)` | YAML read and write (js-yaml). Comments are not kept. |
+| `admin` | Admin app URL, for links such as `` `${cms.admin}#/plugins?name=my-plugin` ``. |
+
+The CMS serves the script at `/__cms/ext/<plugin name>.js`. Script errors are logged to the
+browser console and the block opens in the markdown editor.
+
 ## Troubleshooting
 
 - **Plugin not loaded** — confirm the DLL is directly inside `plugins/` and that the

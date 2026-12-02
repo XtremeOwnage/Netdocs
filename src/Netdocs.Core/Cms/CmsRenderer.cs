@@ -41,7 +41,11 @@ public sealed partial class CmsRenderer
         ExternalPluginLoader.Load(registry, provider, config.ProjectRoot, loggerFactory.CreateLogger("ExternalPlugins"));
         _host = PluginHost.Build(config, options, BuildEngine.BuildEffectivePluginList(config), registry, provider, services, loggerFactory);
         Pipeline = MarkdownPipelineFactory.Build(_site, _host.MarkdigContributors);
+        Extensions = CmsExtensions.Collect(registry, provider, loggerFactory.CreateLogger("cms"));
     }
+
+    /// <summary>CMS info from every registered plugin that implements <see cref="ICmsExtension"/>.</summary>
+    public IReadOnlyList<CmsExtensionEntry> Extensions { get; }
 
     /// <summary>The site's Markdig pipeline.</summary>
     public MarkdownPipeline Pipeline { get; }

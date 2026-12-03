@@ -181,6 +181,37 @@ the insert menu adds a small working example.
 Blocks with YAML the form doesn't cover, such as comments or keys the plugin doesn't read, open in
 the code editor instead, so nothing in them is lost.
 
+### Template generators
+
+A ```` ```template ```` block from the [template plugin](../plugins/template.md) opens as a form:
+title, description, link ID and definition file, then one row per input, computed values, presets,
+one row per output file and the zip file name. Each input has its name, label, type, how it is
+shown, whether it is required and its default. **Validation, hints and conditions** holds the
+show-only-when condition, limits, pattern, placeholder, Generate button length and help text. A
+choice input lists its choices one per line, and a repeating group has its own list of fields.
+Presets are edited as YAML. Each output file has its file name, language and template, or a
+template file. With a definition file, inputs and output files left empty come from that file.
+**Template generator** in the insert menu adds a small working example.
+
+^^^
+![The template generator panel editing an input](../assets/cms/template.webp)
+^^^ The page re-renders the form and its output as you change the panel.
+
+^^^
+![An input row with Validation, hints and conditions open, showing Show only when set to expose](../assets/cms/template-conditions.webp)
+^^^ **Show only when** takes a condition over the other inputs.
+
+^^^
+![A password input with Generate button length set to 24](../assets/cms/template-password.webp)
+^^^ A password input. **Generate button length** adds the Generate button on the page.
+
+^^^
+![The Computed values list with one entry, and the Presets YAML box](../assets/cms/template-vars.webp)
+^^^ Computed values are a name and a template each. Presets are edited as YAML.
+
+YAML comments in the block are not kept when it is changed in the form. The panel says so when the
+block has comments; use **Edit source** to keep them.
+
 ### Tables
 
 Tables open in a grid where you can type into cells, add and remove rows and columns, and set each

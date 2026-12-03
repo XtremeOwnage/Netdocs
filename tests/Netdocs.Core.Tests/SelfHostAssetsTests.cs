@@ -126,6 +126,17 @@ public sealed class SelfHostAssetsTests : IDisposable
     }
 
     [Fact]
+    public async Task DynamicImportOnRootPageIsDotRelative()
+    {
+        var site = NewSite();
+        var page = WritePage("", "<script>import(\"https://cdn.example.com/lib.js\");</script>");
+
+        await SelfHostAssets.RunAsync(site, NullLogger.Instance, Fetch, default);
+
+        Assert.Contains("import(\"./assets/external/", File.ReadAllText(page));
+    }
+
+    [Fact]
     public async Task InlinesCssUrlReferences()
     {
         var site = NewSite();

@@ -6,6 +6,9 @@
     <InternalsVisibleTo Include="Netdocs.Core.Tests" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Assets\*.js" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Netdocs.Abstractions\Netdocs.Abstractions.csproj" />
     <ProjectReference Include="..\Netdocs.Core\Netdocs.Core.csproj" />
   </ItemGroup>

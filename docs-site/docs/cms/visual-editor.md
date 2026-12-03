@@ -181,6 +181,23 @@ the insert menu adds a small working example.
 Blocks with YAML the form doesn't cover, such as comments or keys the plugin doesn't read, open in
 the code editor instead, so nothing in them is lost.
 
+### Template generators
+
+A ```` ```template ```` block from the [template plugin](../plugins/template.md) opens as a form:
+title, description and link ID, then one row per input and one per output file. Each input has its
+name, label, type, how it is shown, whether it is required and its default. **Validation and
+hints** holds the limits, pattern, placeholder and help text. A choice input lists its choices one
+per line, and a repeating group has its own list of fields. Each output file has its file name,
+language and template, or a template file. **Template generator** in the insert menu adds a small
+working example.
+
+^^^
+![The template generator panel editing an input](../assets/cms/template.webp)
+^^^ The page re-renders the form and its output as you change the panel.
+
+YAML comments in the block are not kept when it is changed in the form. The panel says so when the
+block has comments; use **Edit source** to keep them.
+
 ### Tables
 
 Tables open in a grid where you can type into cells, add and remove rows and columns, and set each

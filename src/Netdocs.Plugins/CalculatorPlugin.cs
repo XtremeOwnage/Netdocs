@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
@@ -75,34 +74,7 @@ public sealed class CalculatorPlugin : IPlugin, IMarkdownPreprocessor
 
         sb.Append("<div class=\"nd-calc__inputs\">");
         foreach (var input in inputs)
-        {
-            var id = FencedBlocks.ElementId("ndc", page.RelativePath, blockIndex, input.Name);
-            sb.Append("<div class=\"nd-calc__field\">");
-            sb.Append("<label for=\"").Append(id).Append("\">").Append(Esc(input.Label)).Append("</label>");
-            if (input.Options.Count > 0)
-            {
-                sb.Append("<select id=\"").Append(id).Append("\" data-calc-var=\"").Append(Esc(input.Name)).Append("\">");
-                foreach (var opt in input.Options)
-                {
-                    sb.Append("<option value=\"").Append(Esc(opt.Value)).Append('"');
-                    if (opt.Value == input.Default) sb.Append(" selected");
-                    sb.Append('>').Append(Esc(opt.Label)).Append("</option>");
-                }
-                sb.Append("</select>");
-            }
-            else
-            {
-                sb.Append("<input id=\"").Append(id).Append("\" type=\"").Append(input.Type).Append('"');
-                sb.Append(" data-calc-var=\"").Append(Esc(input.Name)).Append('"');
-                if (input.Min is not null) sb.Append(" min=\"").Append(Num(input.Min.Value)).Append('"');
-                if (input.Max is not null) sb.Append(" max=\"").Append(Num(input.Max.Value)).Append('"');
-                if (input.Step is not null) sb.Append(" step=\"").Append(Num(input.Step.Value)).Append('"');
-                sb.Append(" value=\"").Append(Esc(input.Default)).Append("\">");
-                if (input.Type == "range")
-                    sb.Append("<output class=\"nd-calc__range\" data-calc-mirror=\"").Append(Esc(input.Name)).Append("\"></output>");
-            }
-            sb.Append("</div>");
-        }
+            FormFields.Render(sb, input, FencedBlocks.ElementId("ndc", page.RelativePath, blockIndex, input.Name), Style);
         sb.Append("</div>");
 
         sb.Append("<div class=\"nd-calc__outputs\">");
@@ -122,16 +94,13 @@ public sealed class CalculatorPlugin : IPlugin, IMarkdownPreprocessor
         return sb.ToString();
     }
 
-    private sealed record InputDef(string Name, string Label, string Type, string Default,
-        double? Min, double? Max, double? Step, IReadOnlyList<OptionDef> Options);
-
-    private sealed record OptionDef(string Value, string Label);
+    private static readonly FieldStyle Style = new("nd-calc", "data-calc-var", "data-calc-mirror");
 
     private sealed record OutputDef(string Label, string Expr, string? Format);
 
-    private List<InputDef> ReadInputs(IReadOnlyDictionary<string, object?> map)
+    private List<FormField> ReadInputs(IReadOnlyDictionary<string, object?> map)
     {
-        var list = new List<InputDef>();
+        var list = new List<FormField>();
         if (!map.TryGetValue("inputs", out var raw) || raw is not IEnumerable<object?> items) return list;
 
         foreach (var item in items)
@@ -139,49 +108,31 @@ public sealed class CalculatorPlugin : IPlugin, IMarkdownPreprocessor
             if (item is not IReadOnlyDictionary<string, object?> im) continue;
             var name = Str(im, "name");
             if (string.IsNullOrWhiteSpace(name)) continue;
-            if (!Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$"))
+            if (!FormFields.IsIdentifier(name))
             {
                 _log?.LogWarning("calculator: input name '{Name}' is not a valid identifier; skipping", name);
                 continue;
             }
 
-            var label = Str(im, "label") is { Length: > 0 } l ? l : name;
-            var options = ReadOptions(im);
-            var type = Str(im, "type") switch
+            var options = FormFields.ReadOptions(im);
+            var control = Str(im, "type") switch
             {
-                "range" => "range",
-                "select" => "select",
-                _ => options.Count > 0 ? "select" : "number",
+                "range" => FieldControl.Range,
+                "select" => FieldControl.Select,
+                _ => options.Count > 0 ? FieldControl.Select : FieldControl.Number,
             };
 
-            list.Add(new InputDef(
-                name, label, type,
-                Str(im, "default") ?? (options.Count > 0 ? options[0].Value : "0"),
-                Dbl(im, "min"), Dbl(im, "max"), Dbl(im, "step"), options));
+            list.Add(new FormField(name, Str(im, "label") is { Length: > 0 } l ? l : name, control)
+            {
+                Default = Str(im, "default") ?? (options.Count > 0 ? options[0].Value : "0"),
+                Min = Dbl(im, "min"),
+                Max = Dbl(im, "max"),
+                Step = Dbl(im, "step"),
+                Options = options,
+                Help = Str(im, "help"),
+            });
         }
         return list;
-    }
-
-    private static List<OptionDef> ReadOptions(IReadOnlyDictionary<string, object?> map)
-    {
-        var opts = new List<OptionDef>();
-        if (!map.TryGetValue("options", out var raw) || raw is not IEnumerable<object?> items) return opts;
-        foreach (var item in items)
-        {
-            switch (item)
-            {
-                case IReadOnlyDictionary<string, object?> om:
-                    var v = Str(om, "value") ?? Str(om, "label");
-                    if (v is null) break;
-                    opts.Add(new OptionDef(v, Str(om, "label") ?? v));
-                    break;
-                case { } scalar:
-                    var s = ScalarString(scalar);
-                    opts.Add(new OptionDef(s, s));
-                    break;
-            }
-        }
-        return opts;
     }
 
     private List<OutputDef> ReadOutputs(IReadOnlyDictionary<string, object?> map)
@@ -208,27 +159,11 @@ public sealed class CalculatorPlugin : IPlugin, IMarkdownPreprocessor
     private static string ErrorBox(string message) =>
         "<div class=\"nd-calc nd-calc--error\">" + Esc(message) + "</div>";
 
-    private static string? Str(IReadOnlyDictionary<string, object?> map, string key) =>
-        map.TryGetValue(key, out var v) && v is not null ? ScalarString(v) : null;
+    private static string? Str(IReadOnlyDictionary<string, object?> map, string key) => FormFields.Str(map, key);
 
-    private static double? Dbl(IReadOnlyDictionary<string, object?> map, string key)
-    {
-        if (!map.TryGetValue(key, out var v) || v is null) return null;
-        return double.TryParse(ScalarString(v), NumberStyles.Any, CultureInfo.InvariantCulture, out var d) ? d : null;
-    }
+    private static double? Dbl(IReadOnlyDictionary<string, object?> map, string key) => FormFields.Dbl(map, key);
 
-    private static string ScalarString(object v) => v switch
-    {
-        double d => d.ToString(CultureInfo.InvariantCulture),
-        float f => f.ToString(CultureInfo.InvariantCulture),
-        bool b => b ? "true" : "false",
-        IFormattable fmt => fmt.ToString(null, CultureInfo.InvariantCulture),
-        _ => v.ToString() ?? "",
-    };
-
-    private static string Num(double d) => d.ToString(CultureInfo.InvariantCulture);
-
-    private static string Esc(string? s) => System.Net.WebUtility.HtmlEncode(s ?? "");
+    private static string Esc(string? s) => FormFields.Esc(s);
 
     // Vanilla-JS evaluator, registered once for the whole site via AddInlineScript. Collects each
     // form's inputs into a scope, builds a Function from the sanitised expression with the input

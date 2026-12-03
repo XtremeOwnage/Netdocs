@@ -101,7 +101,10 @@ public static partial class SelfHostAssets
                 if (r.Start < cursor) continue; // overlapping match — first one wins
                 if (!map.TryGetValue(r.Url, out var local)) continue; // download failed; keep the CDN URL
                 sb.Append(original, cursor, r.Start - cursor);
-                sb.Append(RelativePath(pageDir, Path.Combine(absExternalDir, local.Replace('/', Path.DirectorySeparatorChar))));
+                var rel = RelativePath(pageDir, Path.Combine(absExternalDir, local.Replace('/', Path.DirectorySeparatorChar)));
+                // import() treats "assets/x.js" as a bare specifier and rejects it.
+                if (r.Module && !rel.StartsWith('.') && !rel.StartsWith('/')) rel = "./" + rel;
+                sb.Append(rel);
                 cursor = r.Start + r.Length;
             }
             if (cursor == 0) continue; // nothing replaced

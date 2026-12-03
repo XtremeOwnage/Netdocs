@@ -501,6 +501,267 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
+   Template plugin (```template fences -> forms that render a text file).
+   Field styling matches .nd-calc.
+   --------------------------------------------------------------------------- */
+.nd-template {
+  display: block;
+  margin: 1.5em 0;
+  padding: 1em 1.2em;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: .4rem;
+  background: var(--md-code-bg-color);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 1px 2px rgba(0, 0, 0, .08);
+}
+
+.nd-template--error {
+  border-color: #d32f2f;
+  color: #d32f2f;
+  font-weight: 500;
+}
+
+.nd-template__title {
+  font-weight: 700;
+  font-size: .9rem;
+  margin-bottom: .4em;
+}
+
+.nd-template__description {
+  font-size: .75rem;
+  margin: 0 0 .8em;
+  color: var(--md-default-fg-color--light);
+}
+
+.nd-template__inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: .8em 1.2em;
+}
+
+.nd-template__field {
+  display: flex;
+  flex-direction: column;
+  gap: .25em;
+  min-width: 0;
+}
+
+.nd-template__field > label,
+.nd-template__label,
+.nd-template__group > legend {
+  font-size: .72rem;
+  font-weight: 600;
+  color: var(--md-default-fg-color--light);
+}
+
+.nd-template__field--check > label {
+  display: flex;
+  align-items: center;
+  gap: .4em;
+  margin-top: auto;
+  padding: .35em 0;
+}
+
+.nd-template__radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2em 1em;
+  font-size: .8rem;
+}
+
+.nd-template__radios label {
+  display: inline-flex;
+  align-items: center;
+  gap: .3em;
+}
+
+.nd-template__field input:not([type="checkbox"]):not([type="radio"]),
+.nd-template__field select,
+.nd-template__field textarea {
+  font: inherit;
+  font-size: .8rem;
+  padding: .35em .5em;
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: .25rem;
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.nd-template__field textarea {
+  font-family: var(--md-code-font-family);
+  resize: vertical;
+}
+
+.nd-template__field input[type="range"] {
+  padding: 0;
+}
+
+.nd-template__field--invalid input,
+.nd-template__field--invalid select,
+.nd-template__field--invalid textarea {
+  border-color: #d32f2f !important;
+}
+
+.nd-template__required,
+.nd-template__error {
+  color: #d32f2f;
+}
+
+.nd-template__help,
+.nd-template__error,
+.nd-template__range {
+  font-size: .68rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.nd-template__error {
+  color: #d32f2f;
+}
+
+.nd-template__error:empty {
+  display: none;
+}
+
+.nd-template__group {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: .6em .8em .8em;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: .3rem;
+}
+
+.nd-template__rows {
+  display: flex;
+  flex-direction: column;
+  gap: .6em;
+  margin-bottom: .6em;
+}
+
+.nd-template__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6em 1em;
+  align-items: flex-end;
+  padding-bottom: .6em;
+  border-bottom: 1px dashed var(--md-default-fg-color--lightest);
+}
+
+.nd-template__row > .nd-template__field {
+  flex: 1 1 160px;
+}
+
+.nd-template__remove {
+  flex: 0 0 auto;
+  margin-bottom: .2em;
+  padding: .3em .55em;
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: .25rem;
+  background: transparent;
+  color: var(--md-default-fg-color--light);
+  cursor: pointer;
+}
+
+.nd-template__remove:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+.md-typeset .nd-template__btn {
+  font-size: .68rem;
+  padding: .3em .9em;
+  margin: 0;
+}
+
+.md-typeset .nd-template__btn:disabled {
+  opacity: .5;
+  pointer-events: none;
+}
+
+.nd-template__output {
+  margin-top: 1em;
+  padding-top: 1em;
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+
+.nd-template__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3em;
+  margin-bottom: .5em;
+}
+
+.nd-template__tab {
+  font: inherit;
+  font-size: .72rem;
+  font-family: var(--md-code-font-family);
+  padding: .25em .7em;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: .25rem;
+  background: transparent;
+  color: var(--md-default-fg-color--light);
+  cursor: pointer;
+}
+
+.nd-template__tab[aria-selected="true"] {
+  border-color: var(--md-primary-fg-color);
+  color: var(--md-primary-fg-color);
+  font-weight: 600;
+}
+
+.nd-template__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5em;
+}
+
+.md-typeset .nd-template__filename {
+  font-size: .72rem;
+}
+
+.nd-template__tabs + .nd-template__bar .nd-template__filename {
+  visibility: hidden;
+}
+
+.nd-template__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: .4em;
+}
+
+.nd-template__status {
+  font-size: .72rem;
+  margin-top: .4em;
+}
+
+.nd-template__status:empty {
+  display: none;
+}
+
+.nd-template__status--error {
+  color: #d32f2f;
+}
+
+.nd-template__status--warning {
+  color: #e65100;
+}
+
+.md-typeset .nd-template__pre {
+  margin: .5em 0 0;
+}
+
+.md-typeset .nd-template__pre > code {
+  max-height: 32rem;
+  overflow: auto;
+}
+
+.nd-template__pre--stale {
+  opacity: .5;
+}
+
+/* ---------------------------------------------------------------------------
    Timeline plugin (```timeline fences -> interactive date pickers driving a
    client-rendered Mermaid gantt diagram). Input styling mirrors .nd-calc's -
    same field/label conventions - so the two plugins read as one family.

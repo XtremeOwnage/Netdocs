@@ -1,0 +1,311 @@
+---
+title: template
+---
+
+# template
+
+Builds a form from a fenced <code>```template</code> block written in YAML. Readers fill in the
+form and get a rendered text file, such as a Kubernetes manifest, a compose file or a script,
+with **Copy**, **Download** and **Copy link** buttons. Rendering runs in the browser with
+[Nunjucks](https://mozilla.github.io/nunjucks/templating.html), so it works on a static site.
+
+First-party Netdocs plugin, no MkDocs equivalent. Enable it in `plugins`:
+
+```json title="appsettings.json"
+{ "name": "template" }
+```
+
+## Example
+
+````markdown
+```template
+title: Deployment
+id: deploy
+inputs:
+  - name: name
+    type: string
+    required: true
+    maxlen: 63
+    regex: "[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+    help: Lowercase letters, digits and dashes.
+    default: web
+  - name: namespace
+    type: string
+    default: default
+  - name: image
+    type: string
+    default: nginx:1.27
+  - name: replicas
+    type: int
+    min: 1
+    max: 20
+    default: 2
+  - name: expose
+    label: Create a Service
+    type: bool
+    default: true
+  - name: env
+    label: Environment variables
+    type: group
+    add_label: + Add variable
+    fields:
+      - name: key
+        required: true
+      - name: value
+    default:
+      - key: LOG_LEVEL
+        value: info
+outputs:
+  - filename: "{{ name }}-deployment.yaml"
+    language: yaml
+    template: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: {{ name }}
+        namespace: {{ namespace }}
+      spec:
+        replicas: {{ replicas }}
+        selector:
+          matchLabels:
+            app: {{ name }}
+        template:
+          metadata:
+            labels:
+              app: {{ name }}
+          spec:
+            containers:
+              - name: {{ name }}
+                image: {{ image | quote }}
+      {% if env | length %}
+                env:
+      {% for e in env %}
+                  - name: {{ e.key }}
+                    value: {{ e.value | quote }}
+      {% endfor %}
+      {% endif %}
+  - filename: "{{ name }}-service.yaml"
+    language: yaml
+    template: |
+      {% if expose %}
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: {{ name }}
+        namespace: {{ namespace }}
+      spec:
+        selector:
+          app: {{ name }}
+        ports:
+          - port: 80
+      {% else %}
+      # No Service
+      {% endif %}
+```
+````
+
+Renders as:
+
+```template
+title: Deployment
+id: deploy
+inputs:
+  - name: name
+    type: string
+    required: true
+    maxlen: 63
+    regex: "[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+    help: Lowercase letters, digits and dashes.
+    default: web
+  - name: namespace
+    type: string
+    default: default
+  - name: image
+    type: string
+    default: nginx:1.27
+  - name: replicas
+    type: int
+    min: 1
+    max: 20
+    default: 2
+  - name: expose
+    label: Create a Service
+    type: bool
+    default: true
+  - name: env
+    label: Environment variables
+    type: group
+    add_label: + Add variable
+    fields:
+      - name: key
+        required: true
+      - name: value
+    default:
+      - key: LOG_LEVEL
+        value: info
+outputs:
+  - filename: "{{ name }}-deployment.yaml"
+    language: yaml
+    template: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: {{ name }}
+        namespace: {{ namespace }}
+      spec:
+        replicas: {{ replicas }}
+        selector:
+          matchLabels:
+            app: {{ name }}
+        template:
+          metadata:
+            labels:
+              app: {{ name }}
+          spec:
+            containers:
+              - name: {{ name }}
+                image: {{ image | quote }}
+      {% if env | length %}
+                env:
+      {% for e in env %}
+                  - name: {{ e.key }}
+                    value: {{ e.value | quote }}
+      {% endfor %}
+      {% endif %}
+  - filename: "{{ name }}-service.yaml"
+    language: yaml
+    template: |
+      {% if expose %}
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: {{ name }}
+        namespace: {{ namespace }}
+      spec:
+        selector:
+          app: {{ name }}
+        ports:
+          - port: 80
+      {% else %}
+      # No Service
+      {% endif %}
+```
+
+## Block fields
+
+| Field | Type | Description |
+|---|---|---|
+| `title` | string | Shown above the form. Also the default file name. |
+| `description` | string | One line under the title. |
+| `id` | string | Prefix for this form's values in share links (`?deploy.name=api`). Needed when a page has more than one form with the same input names. |
+| `inputs` | list | The form fields. See [Inputs](#inputs). |
+| `template` | string | The Nunjucks template for a single output file. |
+| `template_file` | string | Read the template from a file instead. Relative to the page, or to the docs folder when it starts with `/`. Must be inside the project. |
+| `output` | map | `filename`, `language` and `validate` for a single output file. |
+| `outputs` | list | Two or more output files, shown as tabs. Each has `filename`, `language`, `validate` and `template` or `template_file`. |
+
+`filename` can use template values (`"{{ name }}.yaml"`). Without it, the name comes from the
+title and `language` (`deployment.yaml`). `language` sets highlighting and the file extension.
+For `yaml` and `json` output, the rendered text is parsed and a warning shows when it is not
+valid. Set `validate: false` to turn that off.
+
+## Inputs
+
+Each entry under `inputs`:
+
+| Field | Applies to | Description |
+|---|---|---|
+| `name` | all | Variable name in the template. Letters, digits and `_`, starting with a letter. |
+| `label` | all | Field label. Defaults to `name`. |
+| `type` | all | `string`, `text`, `int`, `number`, `bool`, `select`, `list` or `group`. Defaults to `string`, or `select` when `options` is set. |
+| `widget` | some | `textarea` for `string`, `range` (slider) for `int` and `number`, `radio` for `select`. |
+| `default` | all | Starting value. For `list` and `group`, a list of starting rows. |
+| `required` | all | The field must have a value. For `list` and `group`, at least one row. |
+| `minlen` / `maxlen` | `string`, `text` | Length limits. |
+| `regex` | `string`, `text` | The whole value must match. JavaScript regex syntax. |
+| `min` / `max` / `step` | `int`, `number` | Number limits. `int` steps by 1, `number` takes any decimal. |
+| `options` | `select` | Strings, or `{ value, label }` maps. |
+| `placeholder` | `string`, `text` | Hint text inside the empty field. |
+| `help` | all | Hint text under the field. |
+
+The template gets typed values: numbers for `int` and `number` (`null` when empty), `true` or
+`false` for `bool`, strings for the rest.
+
+### Lists and groups
+
+`list` is a list of single values with **Add** and remove buttons. The template gets an array of
+strings. `item_type` sets the value type (`string`, `int`, `number`, `select`, `text`) and
+`item_label` its label. The input's own `regex`, `maxlen`, `options` and so on apply to each value.
+
+`group` is a list of rows with several fields each, such as environment variables or ports. The
+template gets an array of objects keyed by the field names. `fields` lists the row fields, which
+take the same settings as inputs (any type except `list` and `group`).
+
+| Field | Description |
+|---|---|
+| `fields` | Row fields (`group` only). |
+| `min_items` / `max_items` | Row count limits. `required: true` sets `min_items` to 1. |
+| `add_label` | Text of the add button. Default `+ Add`. |
+
+```yaml
+inputs:
+  - name: hosts
+    type: list
+    regex: "[a-z0-9.-]+"
+    default: [example.com]
+  - name: ports
+    type: group
+    fields:
+      - name: port
+        type: int
+        min: 1
+        max: 65535
+        required: true
+      - name: protocol
+        options: [TCP, UDP]
+    default:
+      - port: 80
+        protocol: TCP
+```
+
+## Templates
+
+Templates use [Nunjucks](https://mozilla.github.io/nunjucks/templating.html), which follows
+Jinja2 syntax: `{{ value }}`, `{% if %}`, `{% for %}`, filters with `|`. Autoescaping is off,
+since the output is plain text. `trimBlocks` and `lstripBlocks` are on, so a line that holds only
+a `{% %}` tag leaves no blank line or indentation behind.
+
+Filters added by the plugin, next to the [Nunjucks built-ins](https://mozilla.github.io/nunjucks/templating.html#builtin-filters)
+(`default`, `lower`, `upper`, `replace`, `indent`, `join`, `length` and others):
+
+| Filter | Output |
+|---|---|
+| `quote` | A double-quoted string, valid in YAML and JSON: `{{ image \| quote }}` → `"nginx:1.27"`. |
+| `yaml` | The value as YAML. Combine with `indent` for nested blocks: `{{ labels \| yaml \| indent(4) }}`. |
+| `json(indent)` | The value as JSON. |
+| `b64` | Base64 of the UTF-8 text, for Kubernetes Secrets. |
+
+A template error shows under the output instead of the file.
+
+## Share links
+
+**Copy link** copies the page URL with every value that differs from its default as a query
+parameter, plus an anchor to the form. Opening the link fills the form with those values. `list`
+and `group` values are JSON. With `id` set, parameters are named `<id>.<name>`.
+
+## How it works
+
+The plugin runs as a Markdown preprocessor (order `15`) and replaces each `template` fence with a
+raw-HTML form. Fields use the same markup as the [calculator](calculator.md). The templates go into
+the page as base64 JSON, so later preprocessors such as [macros](macros.md), which also expands
+`{{ }}`, leave them alone.
+
+The page script is registered once for the whole site. On a page with a form it loads Nunjucks
+3.2.4 and js-yaml 4.1.0 from jsDelivr. With `optimize.offline`, both are downloaded into the
+site like other CDN assets.
+
+## CMS
+
+In the [visual editor](../cms/visual-editor.md#template-generators), a `template` block opens a
+form for its inputs and output files, and **Template generator** in the insert menu adds a
+working example.

@@ -60,6 +60,8 @@ If you're migrating, read this alongside the [migration guide](../setup/migratin
 - **Output optimization.** Optional HTML/CSS/JS minification and WebP image conversion are
   first-class build toggles.
 - **A calculator plugin.** Interactive `calc` fences render as live forms — no MkDocs equivalent.
+- **A template plugin.** `template` fences render a form that generates a text file, such as a
+  Kubernetes manifest, with copy, download and share links. See [template](../plugins/template.md).
 - **A timeline plugin.** Interactive `timeline` fences render date pickers driving a live Mermaid
   gantt chart, with business-day and holiday-aware date math — no MkDocs equivalent. See
   [timeline](../plugins/timeline.md).

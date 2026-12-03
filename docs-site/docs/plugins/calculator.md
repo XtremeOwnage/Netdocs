@@ -85,6 +85,7 @@ Each entry under `inputs`:
 | `default` | number/string | no | Initial value. |
 | `min` / `max` / `step` | number | no | Passed through to the `<input>` (useful for `number`/`range`). |
 | `options` | array | no | For selects — a list of strings or `{ value, label }` objects. |
+| `help` | string | no | Hint text under the field. |
 
 A `range` input also renders a small live readout of its current value.
 

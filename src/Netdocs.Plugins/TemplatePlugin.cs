@@ -513,10 +513,29 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
 
     private static readonly Dictionary<string, string> Extensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["yaml"] = "yaml", ["yml"] = "yaml", ["json"] = "json", ["bash"] = "sh", ["sh"] = "sh", ["shell"] = "sh",
-        ["powershell"] = "ps1", ["ps1"] = "ps1", ["python"] = "py", ["py"] = "py", ["toml"] = "toml", ["ini"] = "ini",
-        ["xml"] = "xml", ["hcl"] = "tf", ["terraform"] = "tf", ["nginx"] = "conf", ["markdown"] = "md", ["md"] = "md",
-        ["sql"] = "sql", ["csharp"] = "cs", ["javascript"] = "js", ["typescript"] = "ts", ["properties"] = "properties",
+        ["yaml"] = "yaml",
+        ["yml"] = "yaml",
+        ["json"] = "json",
+        ["bash"] = "sh",
+        ["sh"] = "sh",
+        ["shell"] = "sh",
+        ["powershell"] = "ps1",
+        ["ps1"] = "ps1",
+        ["python"] = "py",
+        ["py"] = "py",
+        ["toml"] = "toml",
+        ["ini"] = "ini",
+        ["xml"] = "xml",
+        ["hcl"] = "tf",
+        ["terraform"] = "tf",
+        ["nginx"] = "conf",
+        ["markdown"] = "md",
+        ["md"] = "md",
+        ["sql"] = "sql",
+        ["csharp"] = "cs",
+        ["javascript"] = "js",
+        ["typescript"] = "ts",
+        ["properties"] = "properties",
     };
 
     internal static string DefaultFilename(string? title, string language, int index)

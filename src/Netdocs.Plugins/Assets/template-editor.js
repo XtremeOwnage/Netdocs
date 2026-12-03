@@ -275,7 +275,7 @@ export default function register(cms) {
         field('Definition file', definitionFile, 'Optional. A YAML file with the same keys as this block, shared by several pages. Keys set here override the file.'),
         field('Inputs', inputs.root, usesFile ? 'Inputs listed here replace the definition file\'s inputs. Leave empty to use the file\'s.' : undefined),
         field('Computed values', vars.root, 'Optional. Values built from the inputs, usable in the templates by name. Later values can use earlier ones.'),
-        el('div', {}, field('Presets (YAML)', presets, 'Optional. A list of { name, values } entries. Picking one fills the form with its values.'), presetsError),
+        el('div', {}, field('Presets (YAML)', presets, 'Optional. A list of { name, values } entries. Picking one sets the inputs it lists.'), presetsError),
         field('Output files', outputs.root, usesFile ? 'Leave empty to use the definition file\'s templates.' : 'One file shows on its own. Two or more show as tabs.'),
         field('Zip file name', zipName, 'For Download all, when there are two or more files. Defaults to the title.'),
       ), {

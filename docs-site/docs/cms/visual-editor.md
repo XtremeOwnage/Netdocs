@@ -197,6 +197,18 @@ template file. With a definition file, inputs and output files left empty come f
 ![The template generator panel editing an input](../assets/cms/template.webp)
 ^^^ The page re-renders the form and its output as you change the panel.
 
+^^^
+![An input row with Validation, hints and conditions open, showing Show only when set to expose](../assets/cms/template-conditions.webp)
+^^^ **Show only when** takes a condition over the other inputs.
+
+^^^
+![A password input with Generate button length set to 24](../assets/cms/template-password.webp)
+^^^ A password input. **Generate button length** adds the Generate button on the page.
+
+^^^
+![The Computed values list with one entry, and the Presets YAML box](../assets/cms/template-vars.webp)
+^^^ Computed values are a name and a template each. Presets are edited as YAML.
+
 YAML comments in the block are not kept when it is changed in the form. The panel says so when the
 block has comments; use **Edit source** to keep them.
 

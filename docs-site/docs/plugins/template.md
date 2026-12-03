@@ -17,6 +17,10 @@ First-party Netdocs plugin, no MkDocs equivalent. Enable it in `plugins`:
 
 ## Example
 
+^^^
+![A Deployment form with inputs, an environment variable group, file tabs and the rendered YAML](../assets/plugins/template/form.webp){ width="520" }
+^^^ The form for the example below. The output updates as the inputs change.
+
 ````markdown
 ```template
 title: Deployment
@@ -248,6 +252,10 @@ Each entry under `inputs`:
 | `generate` | `password` | Adds a **Generate** button that fills in a random value of this length (letters and digits). `true` means 24. |
 | `help` | all | Hint text under the field. |
 
+^^^
+![A form with an invalid name and an empty required row field, each with an error under it](../assets/plugins/template/validation.webp){ width="520" }
+^^^ Invalid fields show an error and dim the output until they are fixed.
+
 The template gets typed values: numbers for `int` and `number` (`null` when empty), `true` or
 `false` for `bool`, strings for the rest.
 
@@ -309,6 +317,10 @@ inputs:
     show_if: kind == "StatefulSet"
 ```
 
+^^^
+![The same form before and after checking Create a Service, with Service port appearing](../assets/plugins/template/conditional.webp){ width="520" }
+^^^ `port` has `show_if: expose`. It shows when **Create a Service** is checked.
+
 A field in a `group` row can also use the other fields of its row, by name or as `row.<name>`.
 
 ## Computed values
@@ -339,6 +351,10 @@ presets:
       env:
         - { key: LOG_LEVEL, value: warn }
 ```
+
+^^^
+![A form with the Production preset picked, three file tabs and the Download all button](../assets/plugins/template/presets.webp){ width="520" }
+^^^ The **Production** preset set the environment, replicas, Service and port. With three outputs, the files show as tabs and **Download all** saves a zip.
 
 ## Shared definitions
 
@@ -382,6 +398,10 @@ Functions:
 Each `uuid()` and `random()` call keeps its value while the form is edited. A **New random
 values** button shows when the template uses them, and makes new ones. Values come from the
 browser's `crypto.getRandomValues`.
+
+^^^
+![A Secret file with a generated database password, a random session key and a UUID, all base64 encoded](../assets/plugins/template/secrets.webp){ width="520" }
+^^^ A generated password shown with **Hide**, and `random(32)` and `uuid()` in a Secret.
 
 A template error shows under the output instead of the file.
 

@@ -215,6 +215,7 @@ outputs:
 |---|---|---|
 | `title` | string | Shown above the form. Also the default file name. |
 | `description` | string | One line under the title. |
+| `class` | string | Extra CSS classes on the form, separated by spaces. See [Styling](#styling). |
 | `id` | string | Prefix for this form's values in share links (`?deploy.name=api`). Needed when a page has more than one form with the same input names. |
 | `definition_file` | string | Read the definition from a YAML file. See [Shared definitions](#shared-definitions). |
 | `inputs` | list | The form fields. See [Inputs](#inputs). |
@@ -416,6 +417,61 @@ are left out.
 
 With two or more outputs, **Download all** saves every file in one zip. The zip is built in the
 browser.
+
+## Styling
+
+The theme styles the form in `netdocs.css`, with the theme's color variables, so it follows the
+light and dark palettes. To change it, add a stylesheet with `extraCss` and override the classes
+below. The class names are stable. Set `class` on a block to style one form differently:
+
+```json title="appsettings.json"
+{ "Netdocs": { "extraCss": ["assets/template.css"] } }
+```
+
+```css title="docs/assets/template.css"
+/* Every form: taller output */
+.md-typeset .nd-template__pre > code { max-height: 48rem; }
+
+/* Forms with `class: wide`: one input per row */
+.nd-template.wide .nd-template__inputs { grid-template-columns: 1fr; }
+```
+
+### Classes
+
+| Class | Element |
+|---|---|
+| `nd-template` | The `<form>`. Also carries the block's `class`. |
+| `nd-template--invalid` | Added to the form while a field is invalid. |
+| `nd-template--error` | A box shown instead of the form when the block definition has errors. |
+| `nd-template__title` / `__description` | Title and description. |
+| `nd-template__presets` | The preset label and `<select>`. |
+| `nd-template__inputs` | Grid that holds the fields and groups. |
+| `nd-template__field` | One field: label, control, help and error. |
+| `nd-template__field--check` | A `bool` field. |
+| `nd-template__field--invalid` | A field whose value is invalid. |
+| `nd-template__label` | Label of a radio group. |
+| `nd-template__radios` | The radio buttons of a `select` with `widget: radio`. |
+| `nd-template__range` | Value shown next to a slider. |
+| `nd-template__secret` | Password input with its **Show** and **Generate** buttons. |
+| `nd-template__small` | The **Show** and **Generate** buttons. |
+| `nd-template__required` | The `*` after a required field's label. |
+| `nd-template__help` | Help text under a field. |
+| `nd-template__error` | Error text under a field or group. |
+| `nd-template__group` | `<fieldset>` of a `list` or `group` input. |
+| `nd-template__rows` / `__row` | The rows of a group, and one row. |
+| `nd-template__remove` / `__add` | Row remove button, and the add button. |
+| `nd-template__output` | Everything below the inputs. |
+| `nd-template__tabs` / `__tab` | File tabs, with `aria-selected="true"` on the open one. |
+| `nd-template__bar` | Row with the file name and buttons. |
+| `nd-template__filename` | File name (hidden when tabs show). |
+| `nd-template__actions` / `__btn` | The output buttons. They also have `md-button`. |
+| `nd-template__status` | Template errors and output warnings. `--error` and `--warning` set the color. |
+| `nd-template__pre` / `__code` | The rendered output. `__pre--stale` while the form is invalid. |
+
+Hidden fields (`show_if`) have the `hidden` attribute. Buttons and fields also have `data-tpl-*`
+attributes, which the page script uses: `data-tpl-var="<name>"` on each input control,
+`data-tpl-group="<name>"` on each group and `data-tpl-show` on fields with a condition. They can be
+used as selectors, for example `[data-tpl-var="image"] { font-family: var(--md-code-font-family); }`.
 
 ## How it works
 

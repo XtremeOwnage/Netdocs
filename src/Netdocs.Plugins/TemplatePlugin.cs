@@ -149,7 +149,8 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
         var json = JsonSerializer.Serialize(config);
 
         var sb = new StringBuilder();
-        sb.Append("<form class=\"nd-template\" id=\"").Append(id).Append("\" novalidate onsubmit=\"return false\" data-nd-template=\"")
+        var extraClass = string.Join(' ', (FormFields.Str(map, "class") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(c => CssClass().IsMatch(c)));
+        sb.Append("<form class=\"nd-template").Append(extraClass.Length > 0 ? " " + extraClass : "").Append("\" id=\"").Append(id).Append("\" novalidate onsubmit=\"return false\" data-nd-template=\"")
             .Append(Convert.ToBase64String(Encoding.UTF8.GetBytes(json))).Append("\">");
         if (!string.IsNullOrEmpty(title))
             sb.Append("<div class=\"nd-template__title\">").Append(FormFields.Esc(title)).Append("</div>");
@@ -546,6 +547,9 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
         if (index > 1) stem += "-" + index;
         return stem + "." + (Extensions.TryGetValue(language, out var ext) ? ext : "txt");
     }
+
+    [GeneratedRegex("^-?[A-Za-z_][A-Za-z0-9_-]*$")]
+    private static partial Regex CssClass();
 
     [GeneratedRegex("[^a-z0-9]+")]
     private static partial Regex Slug();

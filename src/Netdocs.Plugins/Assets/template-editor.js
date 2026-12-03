@@ -11,7 +11,7 @@ const WIDGET_LABELS = { '': 'Default', textarea: 'Multi-line box', range: 'Slide
 const LANGUAGES = ['yaml', 'json', 'bash', 'powershell', 'python', 'toml', 'ini', 'xml', 'hcl', 'dockerfile', 'nginx', 'sql', 'markdown', 'text'];
 const INPUT_KEYS = ['name', 'label', 'type', 'widget', 'required', 'default', 'show_if', 'generate', 'min', 'max', 'step', 'minlen', 'maxlen',
   'regex', 'placeholder', 'help', 'options', 'item_type', 'item_label', 'fields', 'min_items', 'max_items', 'add_label'];
-const TOP_KEYS = ['title', 'description', 'id', 'definition_file', 'inputs', 'vars', 'presets', 'zip_name', 'output', 'outputs', 'template', 'template_file'];
+const TOP_KEYS = ['title', 'description', 'id', 'class', 'definition_file', 'inputs', 'vars', 'presets', 'zip_name', 'output', 'outputs', 'template', 'template_file'];
 
 export default function register(cms) {
   const { el, button, field, input, textarea, select, checkbox, rowList } = cms.ui;
@@ -249,6 +249,7 @@ export default function register(cms) {
       const description = input(text(data.description), 'One line under the title (optional)');
       const id = input(text(data.id), 'e.g. deploy');
       id.pattern = '[A-Za-z0-9_-]*';
+      const cssClass = input(text(data.class), 'e.g. wide');
       const definitionFile = input(text(data.definition_file), 'generators/deployment.yaml (relative to this page; / for the docs folder)');
       const usesFile = data.definition_file !== undefined;
       const inputs = rowList('Input', data.inputs || [], (i, box) => inputEditor(i, box, false),
@@ -272,6 +273,7 @@ export default function register(cms) {
         field('Title', title),
         field('Description', description),
         field('Link ID', id, 'Optional. Prefixes this form\'s values in share links, for pages with more than one form.'),
+        field('CSS class', cssClass, 'Optional. Extra classes on the form, for styling with extraCss.'),
         field('Definition file', definitionFile, 'Optional. A YAML file with the same keys as this block, shared by several pages. Keys set here override the file.'),
         field('Inputs', inputs.root, usesFile ? 'Inputs listed here replace the definition file\'s inputs. Leave empty to use the file\'s.' : undefined),
         field('Computed values', vars.root, 'Optional. Values built from the inputs, usable in the templates by name. Later values can use earlier ones.'),
@@ -297,6 +299,7 @@ export default function register(cms) {
             title: str(title.value),
             description: str(description.value),
             id: str(id.value),
+            class: str(cssClass.value.trim()),
             definition_file: str(definitionFile.value.trim()),
             inputs: inputList.length || data.inputs !== undefined || !definitionFile.value.trim() ? inputList : undefined,
             vars: varList.length ? Object.fromEntries(varList.map((v) => [v.name, v.template])) : undefined,

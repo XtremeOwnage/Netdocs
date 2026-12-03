@@ -394,4 +394,12 @@ public class TemplatePluginTests : IDisposable
         Assert.Contains("nd-template--error", html);
         Assert.Contains(message, html);
     }
+
+    [Fact]
+    public void Class_field_adds_valid_classes_to_the_form()
+    {
+        var html = Run("```template\nclass: wide compact bad\"x\ntemplate: x\n```");
+        Assert.Contains("<form class=\"nd-template wide compact\"", html);
+        Assert.DoesNotContain("bad", html);
+    }
 }

@@ -1,17 +1,17 @@
 // CMS editor for ```template blocks (template plugin). Loaded by the in-page editor through
 // ICmsExtension.EditorScript; uses only the public editor API (window.netdocsCms).
-const TYPES = ['string', 'text', 'int', 'number', 'bool', 'select', 'list', 'group'];
-const FIELD_TYPES = ['string', 'text', 'int', 'number', 'bool', 'select'];
+const TYPES = ['string', 'text', 'password', 'int', 'number', 'bool', 'select', 'list', 'group'];
+const FIELD_TYPES = ['string', 'text', 'password', 'int', 'number', 'bool', 'select'];
 const TYPE_LABELS = {
-  string: 'Text (one line)', text: 'Text (multi-line)', int: 'Whole number', number: 'Number',
+  string: 'Text (one line)', text: 'Text (multi-line)', password: 'Password or secret', int: 'Whole number', number: 'Number',
   bool: 'Checkbox', select: 'Choice', list: 'List of values', group: 'Repeating group',
 };
 const WIDGETS = { string: ['', 'textarea'], int: ['', 'range'], number: ['', 'range'], select: ['', 'radio'] };
 const WIDGET_LABELS = { '': 'Default', textarea: 'Multi-line box', range: 'Slider', radio: 'Radio buttons' };
 const LANGUAGES = ['yaml', 'json', 'bash', 'powershell', 'python', 'toml', 'ini', 'xml', 'hcl', 'dockerfile', 'nginx', 'sql', 'markdown', 'text'];
-const INPUT_KEYS = ['name', 'label', 'type', 'widget', 'required', 'default', 'min', 'max', 'step', 'minlen', 'maxlen', 'regex',
-  'placeholder', 'help', 'options', 'item_type', 'item_label', 'fields', 'min_items', 'max_items', 'add_label'];
-const TOP_KEYS = ['title', 'description', 'id', 'inputs', 'output', 'outputs', 'template', 'template_file'];
+const INPUT_KEYS = ['name', 'label', 'type', 'widget', 'required', 'default', 'show_if', 'generate', 'min', 'max', 'step', 'minlen', 'maxlen',
+  'regex', 'placeholder', 'help', 'options', 'item_type', 'item_label', 'fields', 'min_items', 'max_items', 'add_label'];
+const TOP_KEYS = ['title', 'description', 'id', 'definition_file', 'inputs', 'vars', 'presets', 'zip_name', 'output', 'outputs', 'template', 'template_file'];
 
 export default function register(cms) {
   const { el, button, field, input, textarea, select, checkbox, rowList } = cms.ui;
@@ -74,6 +74,8 @@ export default function register(cms) {
     const regex = input(text(original.regex ?? original.pattern), 'e.g. [a-z0-9-]+  (the whole value must match)');
     const placeholder = input(text(original.placeholder), 'Grey hint inside the box');
     const help = input(text(original.help), 'Shown under the field');
+    const showIf = input(text(original.show_if), nested ? 'e.g. protocol == "TCP" (row fields and inputs)' : 'e.g. expose, or kind == "Deployment"');
+    const generate = numberInput(original.generate === true ? 24 : original.generate, 'Empty: no Generate button');
     const options = textarea(optionsText(original.options), 4);
     const itemType = labelled(select(String(original.item_type || 'string'), FIELD_TYPES.filter((t) => t !== 'bool')), TYPE_LABELS);
     const itemLabel = input(text(original.item_label), 'Value');
@@ -95,6 +97,7 @@ export default function register(cms) {
       length: grid(field('Min length', minlen), field('Max length', maxlen)),
       regex: field('Pattern (regex)', regex),
       placeholder: field('Placeholder', placeholder),
+      generate: field('Generate button length', generate, 'Adds a button that fills in a random value of this many characters.'),
       options: field('Choices', options, 'One per line. Write "value = Label" to show a different label.'),
       itemType: grid(field('Each value is', itemType), field('Value label', itemLabel)),
       items: grid(field('Min rows', minItems), field('Max rows', maxItems)),
@@ -102,8 +105,10 @@ export default function register(cms) {
       rows: el('div', {}, field('Starting rows (YAML list)', rows, 'Optional. A list of values, or of maps with the field names.'), rowsError),
       fields: fields ? field('Fields in each row', fields.root) : el('div'),
     };
-    const more = el('details', { class: 'ndcms-tpl-more' }, el('summary', {}, 'Validation and hints'),
-      parts.range, parts.step, parts.length, parts.regex, parts.items, parts.placeholder, field('Help', help));
+    const more = el('details', { class: 'ndcms-tpl-more' }, el('summary', {}, 'Validation, hints and conditions'),
+      field('Show only when', showIf, 'A Nunjucks condition. Leave empty to always show the field. A hidden field is empty in the template.'),
+      parts.range, parts.step, parts.length, parts.regex, parts.items, parts.placeholder, parts.generate, field('Help', help));
+    if (original.show_if) more.open = true;
     box.append(
       grid(field('Name', name, 'Used in the template as {{ name }}.'), field('Label', label)),
       grid(field('Type', type), parts.widget),
@@ -117,7 +122,8 @@ export default function register(cms) {
       const isGroup = t === 'group';
       const isList = t === 'list';
       const numeric = ['int', 'number'].includes(item);
-      const textual = ['string', 'text'].includes(item);
+      const textual = ['string', 'text', 'password'].includes(item);
+      show(parts.generate, t === 'password');
       show(parts.widget, !!WIDGETS[t]);
       for (const o of widget.options) o.hidden = !(WIDGETS[t] || ['']).includes(o.value);
       if (!(WIDGETS[t] || ['']).includes(widget.value)) widget.value = '';
@@ -153,7 +159,7 @@ export default function register(cms) {
           if (!Array.isArray(rowValues)) { rowsError.textContent = 'Must be a YAML list.'; rowValues = undefined; }
         } catch (e) { rowsError.textContent = String(e.message || e).split('\n')[0]; rowValues = Array.isArray(original.default) ? original.default : undefined; }
       }
-      const textual = ['string', 'text'].includes(item);
+      const textual = ['string', 'text', 'password'].includes(item);
       const numeric = ['int', 'number'].includes(item);
       return ordered({
         ...kept,
@@ -171,6 +177,8 @@ export default function register(cms) {
         regex: textual ? str(regex.value) : undefined,
         placeholder: textual ? str(placeholder.value) : undefined,
         help: str(help.value),
+        show_if: str(showIf.value.trim()),
+        generate: t === 'password' ? num(generate.value) : undefined,
         options: item === 'select' ? parseOptions(options.value) : undefined,
         item_type: t === 'list' && itemType.value !== 'string' ? itemType.value : undefined,
         item_label: t === 'list' ? str(itemLabel.value) : undefined,
@@ -216,6 +224,14 @@ export default function register(cms) {
     };
   }
 
+  function varEditor(v, box) {
+    const name = input(text(v && v.name), 'name');
+    name.pattern = '[A-Za-z_][A-Za-z0-9_]*';
+    const template = input(text(v && v.template), 'e.g. {{ name }}-{{ namespace }}');
+    box.append(el('div', { class: 'ndcms-grid2' }, field('Name', name), field('Value', template)));
+    return () => ({ name: name.value.trim(), template: template.value });
+  }
+
   cms.registerBlockEditor({
     fences: ['template'],
     open(ctx) {
@@ -224,6 +240,7 @@ export default function register(cms) {
       if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
       if (data.inputs !== undefined && !Array.isArray(data.inputs)) return false;
       if (data.outputs !== undefined && !Array.isArray(data.outputs)) return false;
+      if (data.vars !== undefined && (data.vars === null || typeof data.vars !== 'object' || Array.isArray(data.vars))) return false;
 
       const comments = (s) => s.split('\n').filter((l) => /^\s*#/.test(l) || /\s#\s/.test(l)).length;
       const losesComments = comments(ctx.code) > comments(cms.yaml.stringify(data));
@@ -232,11 +249,19 @@ export default function register(cms) {
       const description = input(text(data.description), 'One line under the title (optional)');
       const id = input(text(data.id), 'e.g. deploy');
       id.pattern = '[A-Za-z0-9_-]*';
+      const definitionFile = input(text(data.definition_file), 'generators/deployment.yaml (relative to this page; / for the docs folder)');
+      const usesFile = data.definition_file !== undefined;
       const inputs = rowList('Input', data.inputs || [], (i, box) => inputEditor(i, box, false),
         () => ({ name: `input${Date.now() % 1000}`, type: 'string' }), '+ Add input');
-      const single = data.outputs === undefined
-        ? [{ ...(data.output && typeof data.output === 'object' ? data.output : {}), template: data.template, template_file: data.template_file }]
-        : data.outputs;
+      const hasSingle = data.template !== undefined || data.template_file !== undefined || data.output !== undefined;
+      const single = data.outputs !== undefined ? data.outputs
+        : usesFile && !hasSingle ? []
+          : [{ ...(data.output && typeof data.output === 'object' ? data.output : {}), template: data.template, template_file: data.template_file }];
+      const vars = rowList('Computed value', Object.entries(data.vars || {}).map(([name, template]) => ({ name, template: text(template) })),
+        varEditor, () => ({ name: 'full_name', template: '{{ name }}' }), '+ Add computed value');
+      const presets = textarea(Array.isArray(data.presets) && data.presets.length ? cms.yaml.stringify(data.presets) : '', 6);
+      const presetsError = el('small', { class: 'ndcms-muted' });
+      const zipName = input(text(data.zip_name), 'e.g. {{ name }}-manifests.zip');
       const outputs = rowList('Output file', single, outputEditor, () => ({ filename: 'output.yaml', language: 'yaml', template: '' }), '+ Add output file');
 
       ctx.openPanel('Template generator', el('div', {},
@@ -247,21 +272,41 @@ export default function register(cms) {
         field('Title', title),
         field('Description', description),
         field('Link ID', id, 'Optional. Prefixes this form\'s values in share links, for pages with more than one form.'),
-        field('Inputs', inputs.root),
-        field('Output files', outputs.root, 'One file shows on its own. Two or more show as tabs.'),
+        field('Definition file', definitionFile, 'Optional. A YAML file with the same keys as this block, shared by several pages. Keys set here override the file.'),
+        field('Inputs', inputs.root, usesFile ? 'Inputs listed here replace the definition file\'s inputs. Leave empty to use the file\'s.' : undefined),
+        field('Computed values', vars.root, 'Optional. Values built from the inputs, usable in the templates by name. Later values can use earlier ones.'),
+        el('div', {}, field('Presets (YAML)', presets, 'Optional. A list of { name, values } entries. Picking one fills the form with its values.'), presetsError),
+        field('Output files', outputs.root, usesFile ? 'Leave empty to use the definition file\'s templates.' : 'One file shows on its own. Two or more show as tabs.'),
+        field('Zip file name', zipName, 'For Download all, when there are two or more files. Defaults to the title.'),
       ), {
         live: () => {
           const outs = outputs.value();
           const top = {};
           for (const k of Object.keys(data)) if (!TOP_KEYS.includes(k)) top[k] = data[k];
+          const inputList = inputs.value();
+          const varList = vars.value().filter((v) => v.name);
+          let presetList;
+          presetsError.textContent = '';
+          if (presets.value.trim()) {
+            try {
+              presetList = cms.yaml.parse(presets.value);
+              if (!Array.isArray(presetList)) { presetsError.textContent = 'Must be a YAML list.'; presetList = data.presets; }
+            } catch (e) { presetsError.textContent = String(e.message || e).split('\n')[0]; presetList = data.presets; }
+          }
           const next = {
             title: str(title.value),
             description: str(description.value),
             id: str(id.value),
-            inputs: inputs.value(),
+            definition_file: str(definitionFile.value.trim()),
+            inputs: inputList.length || data.inputs !== undefined || !definitionFile.value.trim() ? inputList : undefined,
+            vars: varList.length ? Object.fromEntries(varList.map((v) => [v.name, v.template])) : undefined,
+            presets: presetList,
+            zip_name: str(zipName.value),
             ...top,
           };
-          if (outs.length === 1) {
+          if (outs.length === 0) {
+            // Templates come from the definition file.
+          } else if (outs.length === 1) {
             const [o] = outs;
             const output = ordered({ filename: o.filename, language: o.language, validate: o.validate }, []);
             for (const k of Object.keys(o)) if (!['filename', 'language', 'validate', 'template', 'template_file'].includes(k)) output[k] = o[k];

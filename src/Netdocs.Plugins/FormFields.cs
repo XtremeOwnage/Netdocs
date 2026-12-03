@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Netdocs.Plugins;
 
 /// <summary>A form control a fenced-block plugin renders.</summary>
-internal enum FieldControl { Number, Range, Select, Radio, Text, TextArea, Checkbox }
+internal enum FieldControl { Number, Range, Select, Radio, Text, TextArea, Checkbox, Password }
 
 internal sealed record FormOption(string Value, string Label);
 
@@ -25,6 +25,10 @@ internal sealed record FormField(string Name, string Label, FieldControl Control
     public string? Pattern { get; init; }
     public string? Help { get; init; }
     public string? Placeholder { get; init; }
+    /// <summary>Expression that decides whether the field shows (template forms).</summary>
+    public string? ShowIf { get; init; }
+    /// <summary>Length of the random value the Generate button fills in (password fields).</summary>
+    public int? Generate { get; init; }
 }
 
 /// <summary>Class prefix and data attributes a plugin's form uses.</summary>
@@ -99,7 +103,9 @@ internal static partial class FormFields
         var p = style.Prefix;
         sb.Append("<div class=\"").Append(p).Append("__field");
         if (f.Control == FieldControl.Checkbox) sb.Append(' ').Append(p).Append("__field--check");
-        sb.Append("\">");
+        sb.Append('"');
+        if (!string.IsNullOrEmpty(f.ShowIf)) sb.Append(" data-tpl-show=\"").Append(Esc(f.ShowIf)).Append('"');
+        sb.Append('>');
 
         if (f.Control == FieldControl.Radio)
         {
@@ -147,6 +153,16 @@ internal static partial class FormFields
                     sb.Append("<textarea id=\"").Append(id).Append("\" ").Append(style.VarAttribute).Append("=\"").Append(Esc(f.Name)).Append("\" rows=\"4\"");
                     TextAttributes(sb, f);
                     sb.Append('>').Append(Esc(f.Default)).Append("</textarea>");
+                    break;
+                case FieldControl.Password:
+                    sb.Append("<div class=\"").Append(p).Append("__secret\"><input id=\"").Append(id).Append("\" type=\"password\" autocomplete=\"new-password\"");
+                    sb.Append(' ').Append(style.VarAttribute).Append("=\"").Append(Esc(f.Name)).Append('"');
+                    TextAttributes(sb, f);
+                    sb.Append(" value=\"").Append(Esc(f.Default)).Append("\">");
+                    sb.Append("<button type=\"button\" class=\"").Append(p).Append("__small\" data-tpl-reveal title=\"Show or hide the value\">Show</button>");
+                    if (f.Generate is { } length)
+                        sb.Append("<button type=\"button\" class=\"").Append(p).Append("__small\" data-tpl-generate=\"").Append(length).Append("\" title=\"Fill in a random value\">Generate</button>");
+                    sb.Append("</div>");
                     break;
                 default:
                     var type = f.Control switch { FieldControl.Range => "range", FieldControl.Number => "number", _ => "text" };

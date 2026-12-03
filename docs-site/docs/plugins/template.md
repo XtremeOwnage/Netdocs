@@ -44,6 +44,13 @@ inputs:
     label: Create a Service
     type: bool
     default: true
+  - name: port
+    label: Service port
+    type: int
+    min: 1
+    max: 65535
+    default: 80
+    show_if: expose
   - name: env
     label: Environment variables
     type: group
@@ -97,7 +104,7 @@ outputs:
         selector:
           app: {{ name }}
         ports:
-          - port: 80
+          - port: {{ port }}
       {% else %}
       # No Service
       {% endif %}
@@ -132,6 +139,13 @@ inputs:
     label: Create a Service
     type: bool
     default: true
+  - name: port
+    label: Service port
+    type: int
+    min: 1
+    max: 65535
+    default: 80
+    show_if: expose
   - name: env
     label: Environment variables
     type: group
@@ -185,7 +199,7 @@ outputs:
         selector:
           app: {{ name }}
         ports:
-          - port: 80
+          - port: {{ port }}
       {% else %}
       # No Service
       {% endif %}
@@ -198,11 +212,15 @@ outputs:
 | `title` | string | Shown above the form. Also the default file name. |
 | `description` | string | One line under the title. |
 | `id` | string | Prefix for this form's values in share links (`?deploy.name=api`). Needed when a page has more than one form with the same input names. |
+| `definition_file` | string | Read the definition from a YAML file. See [Shared definitions](#shared-definitions). |
 | `inputs` | list | The form fields. See [Inputs](#inputs). |
+| `vars` | map | Computed values. See [Computed values](#computed-values). |
+| `presets` | list | Named sets of values. See [Presets](#presets). |
 | `template` | string | The Nunjucks template for a single output file. |
 | `template_file` | string | Read the template from a file instead. Relative to the page, or to the docs folder when it starts with `/`. Must be inside the project. |
 | `output` | map | `filename`, `language` and `validate` for a single output file. |
 | `outputs` | list | Two or more output files, shown as tabs. Each has `filename`, `language`, `validate` and `template` or `template_file`. |
+| `zip_name` | string | File name for **Download all**, shown with two or more outputs. Can use template values. Defaults to the title. |
 
 `filename` can use template values (`"{{ name }}.yaml"`). Without it, the name comes from the
 title and `language` (`deployment.yaml`). `language` sets highlighting and the file extension.
@@ -217,19 +235,23 @@ Each entry under `inputs`:
 |---|---|---|
 | `name` | all | Variable name in the template. Letters, digits and `_`, starting with a letter. |
 | `label` | all | Field label. Defaults to `name`. |
-| `type` | all | `string`, `text`, `int`, `number`, `bool`, `select`, `list` or `group`. Defaults to `string`, or `select` when `options` is set. |
+| `type` | all | `string`, `text`, `password`, `int`, `number`, `bool`, `select`, `list` or `group`. Defaults to `string`, or `select` when `options` is set. |
 | `widget` | some | `textarea` for `string`, `range` (slider) for `int` and `number`, `radio` for `select`. |
 | `default` | all | Starting value. For `list` and `group`, a list of starting rows. |
 | `required` | all | The field must have a value. For `list` and `group`, at least one row. |
-| `minlen` / `maxlen` | `string`, `text` | Length limits. |
-| `regex` | `string`, `text` | The whole value must match. JavaScript regex syntax. |
+| `show_if` | all | Show the field only when this condition is true. See [Conditional fields](#conditional-fields). |
+| `minlen` / `maxlen` | `string`, `text`, `password` | Length limits. |
+| `regex` | `string`, `text`, `password` | The whole value must match. JavaScript regex syntax. |
 | `min` / `max` / `step` | `int`, `number` | Number limits. `int` steps by 1, `number` takes any decimal. |
 | `options` | `select` | Strings, or `{ value, label }` maps. |
-| `placeholder` | `string`, `text` | Hint text inside the empty field. |
+| `placeholder` | `string`, `text`, `password` | Hint text inside the empty field. |
+| `generate` | `password` | Adds a **Generate** button that fills in a random value of this length (letters and digits). `true` means 24. |
 | `help` | all | Hint text under the field. |
 
 The template gets typed values: numbers for `int` and `number` (`null` when empty), `true` or
 `false` for `bool`, strings for the rest.
+
+A `password` field is masked, with a **Show** button. Its value is never put in share links.
 
 ### Lists and groups
 
@@ -268,6 +290,71 @@ inputs:
         protocol: TCP
 ```
 
+### Conditional fields
+
+`show_if` is a Nunjucks condition, written as in `{% if %}`, over the other inputs and `vars`. The
+field shows only while it is true. A hidden field is not validated, and the template gets `null`
+for it (an empty list for `list` and `group`).
+
+```yaml
+inputs:
+  - name: expose
+    type: bool
+  - name: port
+    type: int
+    show_if: expose
+  - name: kind
+    options: [Deployment, StatefulSet]
+  - name: storage
+    show_if: kind == "StatefulSet"
+```
+
+A field in a `group` row can also use the other fields of its row, by name or as `row.<name>`.
+
+## Computed values
+
+`vars` maps names to templates that are rendered from the inputs before the output. Each is a
+string, trimmed, and can be used in the output templates, file names and `show_if` like an input.
+Later entries can use earlier ones. Names must not clash with input names.
+
+```yaml
+vars:
+  fullname: "{{ name }}-{{ env }}"
+  image_ref: "{{ registry }}/{{ fullname }}:{{ tag }}"
+```
+
+## Presets
+
+`presets` adds a **Preset** list above the form. Picking one sets the inputs it lists. Other inputs
+keep their values. Values for `list` and `group` inputs are lists of rows.
+
+```yaml
+presets:
+  - name: Small
+    values: { replicas: 1, cpu: 250m }
+  - name: Production
+    values:
+      replicas: 3
+      cpu: "1"
+      env:
+        - { key: LOG_LEVEL, value: warn }
+```
+
+## Shared definitions
+
+`definition_file` reads the block's keys from a YAML file, so several pages can use the same
+generator. The path is relative to the page, or to the docs folder when it starts with `/`, and
+must be inside the project. Keys in the block override the file's. `template_file` paths in the
+file are relative to the file. A block that sets `template`, `template_file` or `outputs` replaces
+the file's templates.
+
+````markdown
+```template
+definition_file: /generators/deployment.yaml
+title: API deployment
+```
+````
+
 ## Templates
 
 Templates use [Nunjucks](https://mozilla.github.io/nunjucks/templating.html), which follows
@@ -285,13 +372,30 @@ Filters added by the plugin, next to the [Nunjucks built-ins](https://mozilla.gi
 | `json(indent)` | The value as JSON. |
 | `b64` | Base64 of the UTF-8 text, for Kubernetes Secrets. |
 
+Functions:
+
+| Function | Output |
+|---|---|
+| `uuid()` | A random UUID (version 4). |
+| `random(n)` | `n` random letters and digits (default 16, at most 256). |
+
+Each `uuid()` and `random()` call keeps its value while the form is edited. A **New random
+values** button shows when the template uses them, and makes new ones. Values come from the
+browser's `crypto.getRandomValues`.
+
 A template error shows under the output instead of the file.
 
 ## Share links
 
 **Copy link** copies the page URL with every value that differs from its default as a query
 parameter, plus an anchor to the form. Opening the link fills the form with those values. `list`
-and `group` values are JSON. With `id` set, parameters are named `<id>.<name>`.
+and `group` values are JSON. With `id` set, parameters are named `<id>.<name>`. `password` values
+are left out.
+
+## Download all
+
+With two or more outputs, **Download all** saves every file in one zip. The zip is built in the
+browser.
 
 ## How it works
 
@@ -307,5 +411,5 @@ site like other CDN assets.
 ## CMS
 
 In the [visual editor](../cms/visual-editor.md#template-generators), a `template` block opens a
-form for its inputs and output files, and **Template generator** in the insert menu adds a
+form for its inputs, computed values, presets and output files, and **Template generator** in the insert menu adds a
 working example.

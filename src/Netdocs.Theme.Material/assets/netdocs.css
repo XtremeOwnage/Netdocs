@@ -761,6 +761,60 @@ body {
   opacity: .5;
 }
 
+.nd-template [hidden] {
+  display: none !important;
+}
+
+.nd-template__presets {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  margin-bottom: .8em;
+  font-size: .72rem;
+  font-weight: 600;
+  color: var(--md-default-fg-color--light);
+}
+
+.nd-template__presets select {
+  font: inherit;
+  font-weight: 400;
+  font-size: .8rem;
+  padding: .3em .5em;
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: .25rem;
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+}
+
+.nd-template__secret {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3em;
+}
+
+.nd-template__secret input {
+  flex: 1 1 7em;
+  min-width: 0;
+  font-family: var(--md-code-font-family);
+}
+
+.nd-template__small {
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: .68rem;
+  padding: .25em .6em;
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: .25rem;
+  background: transparent;
+  color: var(--md-default-fg-color--light);
+  cursor: pointer;
+}
+
+.nd-template__small:hover {
+  color: var(--md-accent-fg-color);
+  border-color: var(--md-accent-fg-color);
+}
+
 /* ---------------------------------------------------------------------------
    Timeline plugin (```timeline fences -> interactive date pickers driving a
    client-rendered Mermaid gantt diagram). Input styling mirrors .nd-calc's -

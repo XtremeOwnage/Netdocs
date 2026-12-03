@@ -245,4 +245,153 @@ public class TemplatePluginTests : IDisposable
     [InlineData("x", "unknown", 1, "x.txt")]
     public void Default_filenames(string? title, string language, int index, string expected) =>
         Assert.Equal(expected, TemplatePlugin.DefaultFilename(title, language, index));
+    [Fact]
+    public void Show_if_is_rendered_and_sent_to_the_script()
+    {
+        var html = Run("""
+            ```template
+            inputs:
+              - name: expose
+                type: bool
+              - name: port
+                type: int
+                show_if: expose
+              - name: ports
+                type: group
+                show_if: expose
+                fields:
+                  - name: protocol
+                    options: [TCP, UDP]
+                  - name: app
+                    show_if: protocol == "TCP"
+            template: "{{ port }}"
+            ```
+            """);
+        Assert.Contains("data-tpl-show=\"expose\"", html);
+        Assert.Contains("data-tpl-show=\"protocol == &quot;TCP&quot;\"", html);
+        var inputs = Config(html).GetProperty("inputs");
+        Assert.Equal("expose", inputs[1].GetProperty("showIf").GetString());
+        Assert.Equal("protocol == \"TCP\"", inputs[2].GetProperty("fields")[1].GetProperty("showIf").GetString());
+    }
+
+    [Fact]
+    public void Vars_and_presets_go_to_the_script()
+    {
+        var html = Run("""
+            ```template
+            title: App
+            zip_name: "{{ name }}.zip"
+            inputs:
+              - name: name
+                default: web
+              - name: replicas
+                type: int
+            vars:
+              full: "{{ name }}-app"
+              upper: "{{ full | upper }}"
+            presets:
+              - name: Small
+                values: { replicas: 1 }
+              - name: Large
+                values: { name: big, replicas: 5 }
+            template: "{{ full }}"
+            ```
+            """);
+        Assert.DoesNotContain("nd-template--error", html);
+        var config = Config(html);
+        var vars = config.GetProperty("vars");
+        Assert.Equal("full", vars[0].GetProperty("name").GetString());
+        Assert.Equal("{{ full | upper }}", vars[1].GetProperty("template").GetString());
+        Assert.Equal(5, config.GetProperty("presets")[1].GetProperty("values").GetProperty("replicas").GetInt32());
+        Assert.Equal("{{ name }}.zip", config.GetProperty("zipName").GetString());
+        Assert.Contains("data-tpl-preset", html);
+        Assert.Contains(">Large</option>", html);
+    }
+
+    [Theory]
+    [InlineData("vars: [a]", "`vars` must be a mapping")]
+    [InlineData("vars: { name: x }", "same name as an input")]
+    [InlineData("vars: { 1x: y }", "Var name `1x`")]
+    [InlineData("presets: [{ values: { name: a } }]", "needs a `name`")]
+    [InlineData("presets: [{ name: P }]", "Preset `P` needs `values`")]
+    [InlineData("presets: [{ name: P, values: { nope: 1 } }]", "unknown input `nope`")]
+    public void Invalid_vars_and_presets_are_reported(string yaml, string message)
+    {
+        var html = Run("```template\ninputs:\n  - name: name\n" + yaml + "\ntemplate: x\n```");
+        Assert.Contains("nd-template--error", html);
+        Assert.Contains(message, System.Net.WebUtility.HtmlDecode(html));
+    }
+
+    [Fact]
+    public void Password_field_has_reveal_and_generate_buttons()
+    {
+        var html = Run("""
+            ```template
+            inputs:
+              - name: secret
+                type: password
+                generate: 32
+              - name: other
+                type: password
+            template: "{{ secret }}"
+            ```
+            """);
+        Assert.Contains("type=\"password\"", html);
+        Assert.Contains("autocomplete=\"new-password\"", html);
+        Assert.Contains("data-tpl-generate=\"32\"", html);
+        Assert.Equal(2, Regex.Matches(html, "data-tpl-reveal").Count);
+        Assert.Single(Regex.Matches(html, "data-tpl-generate"));
+        Assert.Equal("password", Config(html).GetProperty("inputs")[0].GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public void Download_all_shows_only_with_several_outputs()
+    {
+        Assert.DoesNotContain("data-tpl-zip", Run(Basic));
+        var html = Run("""
+            ```template
+            outputs:
+              - template: a
+              - template: b
+            ```
+            """);
+        Assert.Contains("data-tpl-zip", html);
+    }
+
+    [Fact]
+    public void Definition_file_is_merged_under_the_block()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "docs", "gen"));
+        File.WriteAllText(Path.Combine(_root, "docs", "gen", "app.yaml"), """
+            title: From file
+            inputs:
+              - name: name
+                default: web
+            output:
+              filename: app.yaml
+              language: yaml
+            template_file: app.njk
+            """);
+        File.WriteAllText(Path.Combine(_root, "docs", "gen", "app.njk"), "name: {{ name }}\n");
+        var html = Run("```template\ndefinition_file: /gen/app.yaml\ntitle: Override\n```", "k8s/page.md");
+        Assert.DoesNotContain("nd-template--error", html);
+        Assert.Contains(">Override</div>", html);
+        var config = Config(html);
+        Assert.Equal("name: {{ name }}\n", config.GetProperty("outputs")[0].GetProperty("template").GetString());
+        Assert.Equal("app.yaml", config.GetProperty("outputs")[0].GetProperty("filename").GetString());
+
+        // The block's own template replaces the file's.
+        var own = Config(Run("```template\ndefinition_file: ../gen/app.yaml\ntemplate: own\n```", "k8s/page.md"));
+        Assert.Equal("own", own.GetProperty("outputs")[0].GetProperty("template").GetString());
+    }
+
+    [Theory]
+    [InlineData("definition_file: missing.yaml", "was not found")]
+    [InlineData("definition_file: ../../../etc/passwd", "outside the project")]
+    public void Bad_definition_file_is_reported(string yaml, string message)
+    {
+        var html = Run("```template\n" + yaml + "\n```");
+        Assert.Contains("nd-template--error", html);
+        Assert.Contains(message, html);
+    }
 }

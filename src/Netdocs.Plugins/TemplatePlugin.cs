@@ -32,7 +32,7 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
     private static readonly FieldStyle Style = new("nd-template", "data-tpl-var", "data-tpl-mirror");
     private static readonly FieldStyle RowStyle = new("nd-template", "data-tpl-field", "data-tpl-mirror");
 
-    private static readonly string[] ScalarTypes = ["string", "text", "int", "number", "bool", "select"];
+    private static readonly string[] ScalarTypes = ["string", "text", "password", "int", "number", "bool", "select"];
 
     public void Configure(IPluginContext ctx)
     {
@@ -116,16 +116,23 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
             return ErrorBox("A template block must be a YAML mapping with `inputs` and `template`.");
 
         var problems = new List<string>();
+        var templateDir = Path.GetDirectoryName(Path.GetFullPath(page.SourcePath)) ?? Path.GetFullPath(site.Config.AbsoluteDocsDir);
+        if (FormFields.Str(map, "definition_file") is { Length: > 0 } definitionFile)
+        {
+            var merged = LoadDefinition(definitionFile, map, templateDir, problems, site, out var definitionDir);
+            if (merged is null) return Fail(problems, page);
+            // Templates named in the definition file resolve next to it, unless the block sets its own.
+            if (!map.ContainsKey("template") && !map.ContainsKey("template_file") && !map.ContainsKey("outputs"))
+                templateDir = definitionDir;
+            map = merged;
+        }
         var inputs = ReadInputs(map, problems, page);
-        var outputs = ReadOutputs(map, problems, page, site);
+        var outputs = ReadOutputs(map, problems, page, site, templateDir);
+        var vars = ReadVars(map, inputs, problems);
+        var presets = ReadPresets(map, inputs, problems);
         if (outputs.Count == 0 && problems.Count == 0)
             problems.Add("A template block needs `template`, `template_file` or `outputs`.");
-        if (problems.Count > 0)
-        {
-            foreach (var p in problems)
-                _log?.LogWarning("template: {Problem} ({Page})", p, page.RelativePath);
-            return ErrorBox(string.Join(" ", problems));
-        }
+        if (problems.Count > 0) return Fail(problems, page);
 
         var title = FormFields.Str(map, "title");
         var id = FencedBlocks.ElementId("ndt", page.RelativePath, blockIndex, "form");
@@ -134,6 +141,9 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
             id = FormFields.Str(map, "id"),
             title,
             inputs = inputs.Select(ClientInput),
+            vars = vars.Select(v => new { name = v.Name, template = v.Template }),
+            presets = presets.Select(p => new { name = p.Name, values = p.Values }),
+            zipName = FormFields.Str(map, "zip_name"),
             outputs = outputs.Select(o => new { filename = o.Filename, language = o.Language, template = o.Template, validate = o.Validate }),
         };
         var json = JsonSerializer.Serialize(config);
@@ -145,6 +155,16 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
             sb.Append("<div class=\"nd-template__title\">").Append(FormFields.Esc(title)).Append("</div>");
         if (FormFields.Str(map, "description") is { Length: > 0 } description)
             sb.Append("<p class=\"nd-template__description\">").Append(FormFields.Esc(description)).Append("</p>");
+
+        if (presets.Count > 0)
+        {
+            var presetId = FencedBlocks.ElementId("ndt", page.RelativePath, blockIndex, "__preset");
+            sb.Append("<div class=\"nd-template__presets\"><label for=\"").Append(presetId).Append("\">Preset</label><select id=\"").Append(presetId).Append("\" data-tpl-preset>")
+                .Append("<option value=\"\">Choose a preset…</option>");
+            for (var i = 0; i < presets.Count; i++)
+                sb.Append("<option value=\"").Append(i).Append("\">").Append(FormFields.Esc(presets[i].Name)).Append("</option>");
+            sb.Append("</select></div>");
+        }
 
         sb.Append("<div class=\"nd-template__inputs\">");
         foreach (var input in inputs)
@@ -167,6 +187,8 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
         sb.Append("<div class=\"nd-template__bar\"><code class=\"nd-template__filename\"></code><span class=\"nd-template__actions\">")
             .Append("<button type=\"button\" class=\"md-button nd-template__btn\" data-tpl-copy title=\"Copy to clipboard\">Copy</button>")
             .Append("<button type=\"button\" class=\"md-button nd-template__btn\" data-tpl-download title=\"Download this file\">Download</button>")
+            .Append(outputs.Count > 1 ? "<button type=\"button\" class=\"md-button nd-template__btn\" data-tpl-zip title=\"Download every file as a zip\">Download all</button>" : "")
+            .Append("<button type=\"button\" class=\"md-button nd-template__btn\" data-tpl-reroll hidden title=\"Make new random values\">New random values</button>")
             .Append("<button type=\"button\" class=\"md-button nd-template__btn\" data-tpl-link title=\"Copy a link to this form with the current values\">Copy link</button>")
             .Append("</span></div>");
         sb.Append("<div class=\"nd-template__status\" aria-live=\"polite\"></div>");
@@ -180,7 +202,8 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
     {
         name = i.Field.Name,
         type = i.Type,
-        fields = i.Fields.Count == 0 ? null : i.Fields.Select(f => new { name = f.Field.Name, type = f.Type }),
+        showIf = i.Field.ShowIf,
+        fields = i.Fields.Count == 0 ? null : i.Fields.Select(f => new { name = f.Field.Name, type = f.Type, showIf = f.Field.ShowIf }),
         rows = i.RowDefaults,
         minItems = i.MinItems,
         maxItems = i.MaxItems,
@@ -188,7 +211,9 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
 
     private static void RenderGroup(StringBuilder sb, InputDef input, string id)
     {
-        sb.Append("<fieldset class=\"nd-template__group\" data-tpl-group=\"").Append(FormFields.Esc(input.Field.Name)).Append("\" id=\"").Append(id).Append("\">");
+        sb.Append("<fieldset class=\"nd-template__group\" data-tpl-group=\"").Append(FormFields.Esc(input.Field.Name)).Append("\" id=\"").Append(id).Append('"');
+        if (!string.IsNullOrEmpty(input.Field.ShowIf)) sb.Append(" data-tpl-show=\"").Append(FormFields.Esc(input.Field.ShowIf)).Append('"');
+        sb.Append('>');
         sb.Append("<legend>").Append(FormFields.Esc(input.Field.Label));
         if (input.MinItems > 0) sb.Append("<span class=\"nd-template__required\" aria-hidden=\"true\"> *</span>");
         sb.Append("</legend>");
@@ -269,6 +294,7 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
         {
             "text" => FieldControl.TextArea,
             "string" => widget == "textarea" ? FieldControl.TextArea : FieldControl.Text,
+            "password" => FieldControl.Password,
             "int" or "number" => widget == "range" ? FieldControl.Range : FieldControl.Number,
             "bool" => FieldControl.Checkbox,
             "select" => widget == "radio" ? FieldControl.Radio : FieldControl.Select,
@@ -299,6 +325,10 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
             Pattern = pattern,
             Help = FormFields.Str(im, "help"),
             Placeholder = FormFields.Str(im, "placeholder"),
+            ShowIf = FormFields.Str(im, "show_if"),
+            Generate = type == "password" && im.TryGetValue("generate", out var g) && g is not null and not false
+                ? (g is true or "true" ? 24 : Math.Clamp(FormFields.Int(im, "generate") ?? 24, 4, 256))
+                : null,
         };
 
         if (type is "group" or "list")
@@ -311,6 +341,7 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
                 var item = new Dictionary<string, object?>(im, StringComparer.OrdinalIgnoreCase) { ["name"] = "value", ["type"] = itemType, ["label"] = FormFields.Str(im, "item_label") ?? "Value" };
                 item.Remove("default");
                 item.Remove("help");
+                item.Remove("show_if");
                 var parsed = ReadInput(item, problems, page, nested: true);
                 if (parsed is null) return null;
                 fields = [parsed];
@@ -342,7 +373,7 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
         return new InputDef(field, type);
     }
 
-    private List<OutputDef> ReadOutputs(IReadOnlyDictionary<string, object?> map, List<string> problems, Page page, SiteContext site)
+    private List<OutputDef> ReadOutputs(IReadOnlyDictionary<string, object?> map, List<string> problems, Page page, SiteContext site, string templateDir)
     {
         var list = new List<OutputDef>();
         var title = FormFields.Str(map, "title");
@@ -352,14 +383,14 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
             foreach (var om in items.OfType<IReadOnlyDictionary<string, object?>>())
             {
                 i++;
-                var text = ReadTemplate(om, problems, page, site);
+                var text = ReadTemplate(om, problems, site, templateDir);
                 if (text is null) { problems.Add($"Output {i} needs `template` or `template_file`."); continue; }
                 list.Add(Output(om, text, title, i));
             }
             return list;
         }
         if (!map.ContainsKey("template") && !map.ContainsKey("template_file")) return list;
-        var single = ReadTemplate(map, problems, page, site);
+        var single = ReadTemplate(map, problems, site, templateDir);
         if (single is null) return list;
         var output = map.TryGetValue("output", out var o) && o is IReadOnlyDictionary<string, object?> om2 ? om2 : new Dictionary<string, object?>();
         list.Add(Output(output, single, title, 1));
@@ -374,26 +405,110 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
         return new OutputDef(filename, language, template, validate);
     }
 
-    private string? ReadTemplate(IReadOnlyDictionary<string, object?> map, List<string> problems, Page page, SiteContext site)
+    private static string? ReadTemplate(IReadOnlyDictionary<string, object?> map, List<string> problems, SiteContext site, string baseDir)
     {
         if (FormFields.Str(map, "template") is { } inline) return inline;
         if (FormFields.Str(map, "template_file") is not { Length: > 0 } file) return null;
+        var path = ResolveFile(file, "template_file", baseDir, problems, site);
+        return path is null ? null : File.ReadAllText(path).Replace("\r\n", "\n");
+    }
 
+    /// <summary>Resolves a path relative to <paramref name="baseDir"/>, or to the docs folder when it
+    /// starts with <c>/</c>. Refuses paths outside the project.</summary>
+    private static string? ResolveFile(string file, string key, string baseDir, List<string> problems, SiteContext site)
+    {
         var docsDir = Path.GetFullPath(site.Config.AbsoluteDocsDir);
-        var baseDir = file.StartsWith('/') ? docsDir : Path.GetDirectoryName(Path.GetFullPath(page.SourcePath)) ?? docsDir;
-        var path = Path.GetFullPath(Path.Combine(baseDir, file.TrimStart('/')));
+        var path = Path.GetFullPath(Path.Combine(file.StartsWith('/') ? docsDir : baseDir, file.TrimStart('/')));
         var root = Path.GetFullPath(site.Config.ProjectRoot is { Length: > 0 } pr ? pr : docsDir);
         if (!path.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         {
-            problems.Add($"template_file `{file}` is outside the project.");
+            problems.Add($"{key} `{file}` is outside the project.");
             return null;
         }
         if (!File.Exists(path))
         {
-            problems.Add($"template_file `{file}` was not found.");
+            problems.Add($"{key} `{file}` was not found.");
             return null;
         }
-        return File.ReadAllText(path).Replace("\r\n", "\n");
+        return path;
+    }
+
+    /// <summary>Reads a <c>definition_file</c> and lays the block's own keys over it.</summary>
+    private static Dictionary<string, object?>? LoadDefinition(string file, IReadOnlyDictionary<string, object?> block, string baseDir,
+        List<string> problems, SiteContext site, out string definitionDir)
+    {
+        definitionDir = baseDir;
+        var path = ResolveFile(file, "definition_file", baseDir, problems, site);
+        if (path is null) return null;
+        object? tree;
+        try { tree = YamlTree.Parse(File.ReadAllText(path)); }
+        catch (Exception ex)
+        {
+            problems.Add($"definition_file `{file}` is not valid YAML: {ex.Message}");
+            return null;
+        }
+        if (tree is not IReadOnlyDictionary<string, object?> definition)
+        {
+            problems.Add($"definition_file `{file}` must be a YAML mapping.");
+            return null;
+        }
+        definitionDir = Path.GetDirectoryName(path)!;
+        var merged = new Dictionary<string, object?>(definition, StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, value) in block)
+            if (!key.Equals("definition_file", StringComparison.OrdinalIgnoreCase)) merged[key] = value;
+        // A block that sets its own outputs replaces the file's single template, and the reverse.
+        if (block.ContainsKey("outputs")) { merged.Remove("template"); merged.Remove("template_file"); merged.Remove("output"); }
+        if (block.ContainsKey("template") || block.ContainsKey("template_file")) merged.Remove("outputs");
+        if (block.ContainsKey("template")) merged.Remove("template_file");
+        if (block.ContainsKey("template_file")) merged.Remove("template");
+        return merged;
+    }
+
+    internal sealed record VarDef(string Name, string Template);
+
+    private static List<VarDef> ReadVars(IReadOnlyDictionary<string, object?> map, List<InputDef> inputs, List<string> problems)
+    {
+        var list = new List<VarDef>();
+        if (!map.TryGetValue("vars", out var raw) || raw is null) return list;
+        if (raw is not IReadOnlyDictionary<string, object?> vars)
+        {
+            problems.Add("`vars` must be a mapping of names to templates.");
+            return list;
+        }
+        foreach (var (name, value) in vars)
+        {
+            if (!FormFields.IsIdentifier(name)) { problems.Add($"Var name `{name}` must be letters, digits and underscores."); continue; }
+            if (inputs.Any(i => i.Field.Name == name)) { problems.Add($"Var `{name}` has the same name as an input."); continue; }
+            list.Add(new VarDef(name, value is null ? "" : FormFields.ScalarString(value)));
+        }
+        return list;
+    }
+
+    internal sealed record PresetDef(string Name, IReadOnlyDictionary<string, object?> Values);
+
+    private static List<PresetDef> ReadPresets(IReadOnlyDictionary<string, object?> map, List<InputDef> inputs, List<string> problems)
+    {
+        var list = new List<PresetDef>();
+        if (!map.TryGetValue("presets", out var raw) || raw is null) return list;
+        if (raw is not IEnumerable<object?> items || raw is string)
+        {
+            problems.Add("`presets` must be a list.");
+            return list;
+        }
+        foreach (var pm in items.OfType<IReadOnlyDictionary<string, object?>>())
+        {
+            var name = FormFields.Str(pm, "name");
+            if (string.IsNullOrWhiteSpace(name)) { problems.Add("Each preset needs a `name`."); continue; }
+            if (!pm.TryGetValue("values", out var v) || v is not IReadOnlyDictionary<string, object?> values)
+            {
+                problems.Add($"Preset `{name}` needs `values`.");
+                continue;
+            }
+            var unknown = values.Keys.Where(k => !inputs.Any(i => i.Field.Name == k)).ToList();
+            if (unknown.Count > 0) { problems.Add($"Preset `{name}` sets unknown input `{string.Join("`, `", unknown)}`."); continue; }
+            list.Add(new PresetDef(name, values));
+        }
+        return list;
     }
 
     private static readonly Dictionary<string, string> Extensions = new(StringComparer.OrdinalIgnoreCase)
@@ -415,6 +530,13 @@ public sealed partial class TemplatePlugin : IPlugin, IMarkdownPreprocessor, ICm
 
     [GeneratedRegex("[^a-z0-9]+")]
     private static partial Regex Slug();
+
+    private string Fail(List<string> problems, Page page)
+    {
+        foreach (var p in problems)
+            _log?.LogWarning("template: {Problem} ({Page})", p, page.RelativePath);
+        return ErrorBox(string.Join(" ", problems));
+    }
 
     private static string ErrorBox(string message) =>
         "<div class=\"nd-template nd-template--error\">" + FormFields.Esc(message) + "</div>";

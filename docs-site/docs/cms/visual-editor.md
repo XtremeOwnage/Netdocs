@@ -184,12 +184,14 @@ the code editor instead, so nothing in them is lost.
 ### Template generators
 
 A ```` ```template ```` block from the [template plugin](../plugins/template.md) opens as a form:
-title, description and link ID, then one row per input and one per output file. Each input has its
-name, label, type, how it is shown, whether it is required and its default. **Validation and
-hints** holds the limits, pattern, placeholder and help text. A choice input lists its choices one
-per line, and a repeating group has its own list of fields. Each output file has its file name,
-language and template, or a template file. **Template generator** in the insert menu adds a small
-working example.
+title, description, link ID and definition file, then one row per input, computed values, presets,
+one row per output file and the zip file name. Each input has its name, label, type, how it is
+shown, whether it is required and its default. **Validation, hints and conditions** holds the
+show-only-when condition, limits, pattern, placeholder, Generate button length and help text. A
+choice input lists its choices one per line, and a repeating group has its own list of fields.
+Presets are edited as YAML. Each output file has its file name, language and template, or a
+template file. With a definition file, inputs and output files left empty come from that file.
+**Template generator** in the insert menu adds a small working example.
 
 ^^^
 ![The template generator panel editing an input](../assets/cms/template.webp)

@@ -3,6 +3,36 @@
 (function () {
   var libs = null;
   var yaml = null;
+  // The form being rendered, so uuid() and random() can return its cached values.
+  var rand = null;
+
+  var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+  function randomString(n) {
+    var out = "";
+    while (out.length < n) {
+      var bytes = crypto.getRandomValues(new Uint8Array(n * 2));
+      for (var i = 0; i < bytes.length && out.length < n; i++) {
+        // 248 = 4 * 62: drop the rest so every character is equally likely.
+        if (bytes[i] < 248) out += ALPHABET[bytes[i] % 62];
+      }
+    }
+    return out;
+  }
+
+  function uuid4() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    var b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    var h = Array.prototype.map.call(b, function (x) { return (x + 0x100).toString(16).slice(1); }).join("");
+    return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
+  }
+
+  function randomLength(n) {
+    n = parseInt(n, 10);
+    return isNaN(n) ? 16 : Math.min(Math.max(n, 1), 256);
+  }
 
   // Literal import() URLs, so optimize.offline can self-host them.
   function loadLibs() {
@@ -30,6 +60,11 @@
       for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
       return btoa(bin);
     });
+    env.addGlobal("uuid", function () { return rand ? rand.next("uuid", 0) : uuid4(); });
+    env.addGlobal("random", function (n) {
+      var len = randomLength(n);
+      return rand ? rand.next("random", len) : randomString(len);
+    });
     return env;
   }
 
@@ -38,6 +73,88 @@
     var bytes = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  // --- Zip ----------------------------------------------------------------------------------
+
+  var crcTable = null;
+  function crc32(bytes) {
+    if (!crcTable) {
+      crcTable = new Uint32Array(256);
+      for (var n = 0; n < 256; n++) {
+        var c = n;
+        for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        crcTable[n] = c >>> 0;
+      }
+    }
+    var crc = 0xffffffff;
+    for (var i = 0; i < bytes.length; i++) crc = crcTable[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  // An uncompressed (stored) zip of [{ name, text }].
+  function makeZip(files) {
+    var enc = new TextEncoder();
+    var now = new Date();
+    var time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    var date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    var parts = [];
+    var central = [];
+    var offset = 0;
+    files.forEach(function (f) {
+      var name = enc.encode(f.name);
+      var data = enc.encode(f.text);
+      var crc = crc32(data);
+      var local = new DataView(new ArrayBuffer(30));
+      local.setUint32(0, 0x04034b50, true);
+      local.setUint16(4, 20, true);
+      local.setUint16(6, 0x0800, true); // UTF-8 names
+      local.setUint16(8, 0, true);
+      local.setUint16(10, time, true);
+      local.setUint16(12, date, true);
+      local.setUint32(14, crc, true);
+      local.setUint32(18, data.length, true);
+      local.setUint32(22, data.length, true);
+      local.setUint16(26, name.length, true);
+      local.setUint16(28, 0, true);
+      parts.push(local.buffer, name, data);
+      var dir = new DataView(new ArrayBuffer(46));
+      dir.setUint32(0, 0x02014b50, true);
+      dir.setUint16(4, 20, true);
+      dir.setUint16(6, 20, true);
+      dir.setUint16(8, 0x0800, true);
+      dir.setUint16(10, 0, true);
+      dir.setUint16(12, time, true);
+      dir.setUint16(14, date, true);
+      dir.setUint32(16, crc, true);
+      dir.setUint32(20, data.length, true);
+      dir.setUint32(24, data.length, true);
+      dir.setUint16(28, name.length, true);
+      dir.setUint32(42, offset, true);
+      central.push(dir.buffer, name);
+      offset += 30 + name.length + data.length;
+    });
+    var size = central.reduce(function (n, b) { return n + b.byteLength; }, 0);
+    var end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true);
+    end.setUint16(8, files.length, true);
+    end.setUint16(10, files.length, true);
+    end.setUint32(12, size, true);
+    end.setUint32(16, offset, true);
+    return new Blob(parts.concat(central, [end.buffer]), { type: "application/zip" });
+  }
+
+  function save(blob, name) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name.replace(/[\\/]/g, "_");
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  }
+
+  function slug(s) {
+    return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   }
 
   // --- Values -------------------------------------------------------------------------------
@@ -115,6 +232,31 @@
     var rendered = [];
     var rowSeq = 0;
     var prefix = config.id ? config.id + "." : "";
+    var presetSel = form.querySelector("[data-tpl-preset]");
+    var reroll = form.querySelector("[data-tpl-reroll]");
+
+    // uuid() and random() return the same value for the same call on every render, until
+    // "New random values" clears them.
+    var randCache = [];
+    var randUsed = false;
+    var randState = {
+      i: 0,
+      next: function (kind, n) {
+        var key = kind + ":" + n;
+        var c = randCache[this.i];
+        if (!c || c.key !== key) c = randCache[this.i] = { key: key, value: kind === "uuid" ? uuid4() : randomString(n) };
+        this.i++;
+        randUsed = true;
+        return c.value;
+      },
+    };
+
+    function renderStr(template, data) {
+      rand = randState;
+      try { return env.renderString(template, data); } finally { rand = null; }
+    }
+
+    function inputByName(name) { return config.inputs.filter(function (x) { return x.name === name; })[0]; }
 
     function group(name) { return form.querySelector('[data-tpl-group="' + name + '"]'); }
 
@@ -167,10 +309,69 @@
       return v;
     }
 
+    // --- show_if and vars ---
+
+    function truthy(expr, data) {
+      try { return renderStr("{% if " + expr + " %}1{% endif %}", data) === "1"; } catch (e) { return true; }
+    }
+
+    function addVars(data) {
+      (config.vars || []).forEach(function (v) {
+        try { data[v.name] = renderStr(v.template, data).trim(); } catch (e) { data[v.name] = ""; }
+      });
+    }
+
+    function wrapper(input) {
+      if (input.type === "group" || input.type === "list") return group(input.name);
+      var c = scalarControls(form, "data-tpl-var", input.name)[0];
+      return c ? c.closest(".nd-template__field") : null;
+    }
+
+    // Template data: the form values with hidden fields emptied, plus vars. Shows and hides
+    // fields as their show_if conditions change.
+    function context() {
+      var raw = values();
+      var probe = Object.assign({}, raw);
+      addVars(probe);
+      var data = Object.assign({}, raw);
+      config.inputs.forEach(function (input) {
+        var el = wrapper(input);
+        var visible = !input.showIf || truthy(input.showIf, probe);
+        if (el) el.hidden = !visible;
+        if (!visible) {
+          data[input.name] = input.type === "group" || input.type === "list" ? [] : null;
+          return;
+        }
+        if (input.type !== "group" || !input.fields.some(function (f) { return f.showIf; })) return;
+        var g = group(input.name);
+        var rows = g ? g.querySelectorAll(".nd-template__row") : [];
+        data[input.name] = data[input.name].map(function (obj, i) {
+          var rowCtx = Object.assign({}, probe, obj, { row: obj });
+          var out = Object.assign({}, obj);
+          input.fields.forEach(function (f) {
+            if (!f.showIf) return;
+            var shown = truthy(f.showIf, rowCtx);
+            var c = rows[i] && scalarControls(rows[i], "data-tpl-field", f.name)[0];
+            var w = c && c.closest(".nd-template__field");
+            if (w) w.hidden = !shown;
+            if (!shown) out[f.name] = null;
+          });
+          return out;
+        });
+      });
+      addVars(data);
+      return data;
+    }
+
     function validate(showAll) {
       var ok = true;
       Array.prototype.forEach.call(form.querySelectorAll("input, select, textarea"), function (el) {
-        if (el.type === "radio" || el.type === "checkbox" || el.closest("template")) return;
+        if (el.type === "radio" || el.type === "checkbox" || el.closest("template") || el.hasAttribute("data-tpl-preset")) return;
+        if (el.closest("[hidden]")) {
+          el.setCustomValidity("");
+          showError(el.closest(".nd-template__field"), null);
+          return;
+        }
         var valid = checkControl(el);
         if (!valid) ok = false;
         if (showAll || touched.has(el) || valid) showError(el.closest(".nd-template__field"), el);
@@ -179,6 +380,7 @@
         if (input.type !== "group" && input.type !== "list") return;
         var g = group(input.name);
         var count = g ? g.querySelectorAll(".nd-template__row").length : 0;
+        if (g && g.hidden) count = Infinity;
         var msg = input.minItems && count < input.minItems ? "Add at least " + input.minItems + "." : "";
         if (msg) ok = false;
         var slot = g && g.querySelector(":scope > .nd-template__error");
@@ -187,15 +389,19 @@
       return ok;
     }
 
+    var lastData = {};
     function render() {
       if (!env) return;
+      randState.i = 0;
+      randUsed = false;
+      var data = context();
+      lastData = data;
       var ok = validate(false);
-      var data = values();
       rendered = config.outputs.map(function (o, i) {
         var result = { filename: o.filename, text: "", error: null, warning: null };
-        try { result.filename = env.renderString(o.filename, data).trim() || o.filename; } catch (e) { /* keep the raw name */ }
+        try { result.filename = renderStr(o.filename, data).trim() || o.filename; } catch (e) { /* keep the raw name */ }
         try {
-          result.text = env.renderString(o.template, data);
+          result.text = renderStr(o.template, data);
         } catch (e) {
           result.error = "Template error: " + (e && e.message ? e.message.replace(/^\(unknown path\)\s*/, "") : String(e));
           return result;
@@ -211,6 +417,7 @@
         if (tabs[i]) tabs[i].textContent = result.filename;
         return result;
       });
+      if (reroll) reroll.hidden = !randUsed;
       show(ok);
     }
 
@@ -269,6 +476,8 @@
       var url = new URL(location.href);
       config.inputs.forEach(function (input) {
         var key = prefix + input.name;
+        // Secrets stay out of URLs.
+        if (input.type === "password") { url.searchParams.delete(key); return; }
         var value = data[input.name];
         var text = typeof value === "object" && value !== null ? JSON.stringify(value) : value === null ? "" : String(value);
         var start = initial[input.name];
@@ -278,6 +487,27 @@
       });
       url.hash = form.id;
       return url.toString();
+    }
+
+    function setValue(input, value) {
+      if (input.type === "group" || input.type === "list") {
+        var g = group(input.name);
+        if (!g) return;
+        g.querySelector(".nd-template__rows").innerHTML = "";
+        (Array.isArray(value) ? value : []).forEach(function (r) { addRow(input, r); });
+        for (var i = g.querySelectorAll(".nd-template__row").length; i < (input.minItems || 0); i++) addRow(input, null);
+        syncGroup(input);
+      } else {
+        scalarControls(form, "data-tpl-var", input.name).forEach(function (c) { setControl(c, value); mirror(c); });
+      }
+    }
+
+    function applyPreset(preset) {
+      config.inputs.forEach(function (input) {
+        if (Object.prototype.hasOwnProperty.call(preset.values, input.name)) setValue(input, preset.values[input.name]);
+      });
+      Array.prototype.forEach.call(form.querySelectorAll(".nd-template__field--invalid"), function (f) { f.classList.remove("nd-template__field--invalid"); });
+      schedule();
     }
 
     function prefill() {
@@ -314,8 +544,17 @@
 
     var timer = 0;
     function schedule() { clearTimeout(timer); timer = setTimeout(render, 120); }
-    form.addEventListener("input", function (e) { touched.add(e.target); mirror(e.target); schedule(); });
-    form.addEventListener("change", function (e) { touched.add(e.target); schedule(); });
+    function edited(e) {
+      if (!presetSel) return;
+      if (e.target === presetSel) {
+        var p = config.presets && config.presets[parseInt(presetSel.value, 10)];
+        if (p && e.type === "change") applyPreset(p);
+      } else {
+        presetSel.value = "";
+      }
+    }
+    form.addEventListener("input", function (e) { edited(e); touched.add(e.target); mirror(e.target); schedule(); });
+    form.addEventListener("change", function (e) { edited(e); touched.add(e.target); schedule(); });
     form.addEventListener("focusout", function (e) { if (e.target.matches && e.target.matches("input, select, textarea")) { touched.add(e.target); schedule(); } });
     form.addEventListener("click", function (e) {
       var t = e.target.closest ? e.target.closest("button") : null;
@@ -344,12 +583,39 @@
         if (!validate(true)) return;
         var r = rendered[active];
         if (!r || r.error) return;
-        var a = document.createElement("a");
-        a.href = URL.createObjectURL(new Blob([r.text], { type: "text/plain;charset=utf-8" }));
-        a.download = r.filename.replace(/[\\/]/g, "_");
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+        save(new Blob([r.text], { type: "text/plain;charset=utf-8" }), r.filename);
+      } else if (t.hasAttribute("data-tpl-zip")) {
+        if (!validate(true)) return;
+        if (rendered.some(function (x) { return x.error; })) {
+          status.textContent = "Fix the template errors before downloading.";
+          status.className = "nd-template__status nd-template__status--error";
+          return;
+        }
+        var seen = {};
+        var files = rendered.map(function (x) {
+          var name = x.filename.replace(/\\/g, "/").replace(/^\/+/, "").replace(/(^|\/)\.\.(?=\/|$)/g, "$1_");
+          var base = name;
+          for (var n = 2; seen[name]; n++) name = base.replace(/(\.[^./]*)?$/, "-" + n + "$1");
+          seen[name] = true;
+          return { name: name, text: x.text };
+        });
+        var zipName = "";
+        if (config.zipName) { try { zipName = renderStr(config.zipName, lastData).trim(); } catch (e) { zipName = ""; } }
+        if (!zipName) zipName = (slug(config.title) || "files") + ".zip";
+        if (!/\.zip$/i.test(zipName)) zipName += ".zip";
+        save(makeZip(files), zipName);
+      } else if (t.hasAttribute("data-tpl-reroll")) {
+        randCache = [];
+        render();
+      } else if (t.hasAttribute("data-tpl-reveal")) {
+        var secret = t.parentElement.querySelector("input");
+        var showing = secret.type === "text";
+        secret.type = showing ? "password" : "text";
+        t.textContent = showing ? "Show" : "Hide";
+      } else if (t.hasAttribute("data-tpl-generate")) {
+        var target = t.parentElement.querySelector("input");
+        target.value = randomString(randomLength(t.getAttribute("data-tpl-generate")));
+        target.dispatchEvent(new Event("input", { bubbles: true }));
       } else if (t.hasAttribute("data-tpl-link")) {
         copyText(shareLink(), t);
       }

@@ -56,4 +56,7 @@ public sealed class PluginRegistry
     public bool Contains(string name) => _map.ContainsKey(name);
 
     public bool TryResolve(string name, out Type type) => _map.TryGetValue(name, out type!);
+
+    /// <summary>Every registered name and its type. Aliases appear as separate entries.</summary>
+    public IEnumerable<KeyValuePair<string, Type>> Entries => _map;
 }

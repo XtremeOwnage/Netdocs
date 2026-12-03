@@ -299,10 +299,26 @@ public sealed class CmsServer
         api.MapGet("/plugins/social-links", () => new { links = _plugins.ReadSocialLinks() });
         api.MapPost("/plugins/social-links", (SaveSocialLinks req) => new { links = _plugins.SaveSocialLinks(req.Links ?? []) });
 
+        api.MapGet("/extensions", () => new { extensions = Renderer.Extensions.Select(ExtensionDto) });
+
         api.MapGet("/settings", () => _templates.ReadSettings());
         api.MapPost("/settings", (JsonObject settings) => { _templates.SaveSettings(settings); return Results.Ok(_templates.ReadSettings()); });
         api.MapGet("/config", () => new { text = _templates.ReadConfigFile() });
         api.MapPost("/config", (ConfigRequest req) => { _templates.SaveConfigFile(req.Text); return Results.Ok(new { ok = true }); });
+
+        // Editor scripts and styles from plugins (ICmsExtension). Module imports cannot send the
+        // token header; the files hold no site data.
+        app.MapGet(BasePath + "/ext/{name}.{ext}", (string name, string ext, HttpRequest request) =>
+        {
+            if (!IsLocalHost(request.Host.Host)) return Results.Problem("The CMS only answers on localhost.", statusCode: 403);
+            var info = FindExtension(name)?.Info;
+            return ext switch
+            {
+                "js" when info?.EditorScript is { } js => Results.Text(js, "text/javascript; charset=utf-8"),
+                "css" when info?.EditorStylesheet is { } css => Results.Text(css, "text/css; charset=utf-8"),
+                _ => Results.NotFound(),
+            };
+        });
 
         // Admin app and in-page editor assets.
         app.MapGet(BasePath + "/{**file}", (string? file) => ServeAsset(file));
@@ -392,6 +408,24 @@ public sealed class CmsServer
         }
         return null;
     }
+
+    private CmsExtensionEntry? FindExtension(string name) =>
+        _renderer?.Extensions.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    private static object ExtensionDto(CmsExtensionEntry e) => new
+    {
+        name = e.Name,
+        aliases = e.Aliases,
+        label = e.Info.Label ?? e.Name,
+        icon = e.Info.Icon,
+        summary = e.Info.Summary,
+        docsUrl = e.Info.DocsUrl,
+        options = e.Info.Options.Select(o => new { key = o.Key, label = o.Label, type = o.Type, @default = o.Default, hint = o.Hint, choices = o.Choices }),
+        fences = e.Info.Fences,
+        blocks = e.Info.Blocks.Select(b => new { id = b.Id, label = b.Label, group = b.Group, markdown = b.Markdown }),
+        script = e.Info.EditorScript is null ? null : $"{BasePath}/ext/{Uri.EscapeDataString(e.Name)}.js",
+        stylesheet = e.Info.EditorStylesheet is null ? null : $"{BasePath}/ext/{Uri.EscapeDataString(e.Name)}.css",
+    };
 
     private object PluginList(IReadOnlyList<PluginEntry> entries) => new
     {

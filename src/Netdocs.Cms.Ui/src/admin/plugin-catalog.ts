@@ -1,3 +1,5 @@
+import type { CmsExtension } from '../shared/api';
+
 // What the Plugins screen knows about each built-in plugin: a one-line summary, its docs page,
 // and the options it reads (so they can be edited as a form instead of raw JSON).
 
@@ -25,12 +27,14 @@ export interface PluginInfo {
   summary: string;
   doc: string;
   options: OptionSpec[];
+  /** Full docs link, for plugins outside the Netdocs docs site. */
+  docUrl?: string;
   /** The plugin has its own settings editor on the screen. */
   extra?: 'abbreviations' | 'blog' | 'file-filter' | 'social';
 }
 
 const DOCS = 'https://xtremeownage.github.io/Netdocs/plugins/';
-export const pluginDocUrl = (p: PluginInfo) => DOCS + p.doc + '/';
+export const pluginDocUrl = (p: PluginInfo) => p.docUrl ?? DOCS + p.doc + '/';
 
 const layout = 'cards_layout_options';
 
@@ -195,3 +199,26 @@ export const pluginAliases: Record<string, string> = {
   'pymdownx.arithmatex': 'arithmatex',
   calc: 'calculator',
 };
+
+const optionTypes: OptionType[] = ['bool', 'int', 'string', 'select', 'list', 'color', 'map'];
+
+/** Adds plugins that describe themselves to the CMS (ICmsExtension) and are not in the list above. */
+export function addExtensionPlugins(extensions: CmsExtension[]) {
+  for (const x of extensions) {
+    for (const alias of x.aliases) pluginAliases[alias] ??= x.name;
+    if (pluginCatalog.some((p) => p.name === x.name)) continue;
+    pluginCatalog.push({
+      name: x.name,
+      label: x.label,
+      icon: x.icon ?? '🔌',
+      summary: x.summary ?? '',
+      doc: x.docsUrl ? x.name : '',
+      docUrl: x.docsUrl ?? undefined,
+      options: x.options.map((o) => ({
+        key: o.key, label: o.label, type: optionTypes.includes(o.type as OptionType) ? o.type as OptionType : 'string',
+        default: o.default === null || typeof o.default === 'object' ? undefined : o.default,
+        hint: o.hint ?? undefined, choices: o.choices ?? undefined,
+      })),
+    });
+  }
+}

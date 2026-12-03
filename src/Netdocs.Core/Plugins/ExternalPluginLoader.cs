@@ -57,6 +57,11 @@ public static class ExternalPluginLoader
                         continue;
                     }
 
+                    // The CMS preview renderer loads the folder again on every rebuild.
+                    if (registry.TryResolve(probe.Name, out var existing) &&
+                        string.Equals(existing.Assembly.Location, assembly.Location, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
                     if (registry.Contains(probe.Name))
                     {
                         log.LogWarning("External plugin '{Name}' ({Type}) shadows a built-in plugin - ignoring", probe.Name, type.FullName);

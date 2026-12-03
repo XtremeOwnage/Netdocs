@@ -37,6 +37,22 @@ export interface RenderedBlock {
   html: string;
 }
 
+/** What a plugin adds to the CMS (the plugin implements ICmsExtension). */
+export interface CmsExtension {
+  name: string;
+  aliases: string[];
+  label: string;
+  icon: string | null;
+  summary: string | null;
+  docsUrl: string | null;
+  options: { key: string; label: string; type: string; default: Json; hint: string | null; choices: string[] | null }[];
+  fences: string[];
+  blocks: { id: string; label: string; group: string; markdown: string }[];
+  /** URL of the editor module, or null. */
+  script: string | null;
+  stylesheet: string | null;
+}
+
 export interface TermUsage { name: string; count: number; pages: string[] }
 export interface SimilarTerms { names: string[]; reason: string }
 
@@ -200,6 +216,7 @@ export const api = {
   saveTemplate: (name: string, text: string) => request<void>('POST', '/template', { name, text }),
   revertTemplate: (name: string) => request<void>('POST', '/template/revert', { name }),
   plugins: () => request<{ plugins: PluginEntry[] }>('GET', '/plugins'),
+  extensions: () => request<{ extensions: CmsExtension[] }>('GET', '/extensions'),
   savePlugin: (name: string, enabled: boolean, options: Record<string, Json> | null) =>
     request<{ plugins: PluginEntry[] }>('POST', '/plugins/save', { name, enabled, options }),
   removePlugin: (name: string) => request<{ plugins: PluginEntry[] }>('POST', '/plugins/remove', { name }),

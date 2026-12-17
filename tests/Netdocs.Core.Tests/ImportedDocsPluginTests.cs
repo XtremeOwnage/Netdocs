@@ -133,6 +133,168 @@ public class ImportedDocsPluginTests
         Directory.Delete(path, recursive: true);
     }
 
+    private sealed class FakeS3Client(Dictionary<string, byte[]> objects)
+        : Amazon.S3.AmazonS3Client(
+            new Amazon.Runtime.AnonymousAWSCredentials(),
+            new Amazon.S3.AmazonS3Config { RegionEndpoint = Amazon.RegionEndpoint.USEast1 })
+    {
+        public override Task<Amazon.S3.Model.ListObjectsV2Response> ListObjectsV2Async(
+            Amazon.S3.Model.ListObjectsV2Request request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Amazon.S3.Model.ListObjectsV2Response
+            {
+                S3Objects = objects.Keys
+                    .Where(k => k.StartsWith(request.Prefix, StringComparison.Ordinal))
+                    .Select(k => new Amazon.S3.Model.S3Object { Key = k, BucketName = request.BucketName })
+                    .ToList(),
+                IsTruncated = false,
+            });
+
+        public override Task<Amazon.S3.Model.GetObjectResponse> GetObjectAsync(
+            Amazon.S3.Model.GetObjectRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Amazon.S3.Model.GetObjectResponse
+            {
+                BucketName = request.BucketName,
+                Key = request.Key,
+                ResponseStream = new MemoryStream(objects[request.Key]),
+            });
+    }
+
+    [Fact]
+    public async Task OnImportAsync_S3Source_CopiesPageAssetsUnderDestination()
+    {
+        var projectRoot = Path.Combine(Path.GetTempPath(), "netdocs-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(projectRoot);
+        byte[] image = [0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4];
+        var objects = new Dictionary<string, byte[]>
+        {
+            ["dbas/"] = [],
+            ["dbas/password-rotation.md"] = System.Text.Encoding.UTF8.GetBytes(
+                "# Rotation\n\n![Step 1](assets-password-rotation/step-1.webp)\n"),
+            ["dbas/assets-password-rotation/step-1.webp"] = image,
+            ["dbas/assets-password-rotation/runbook.pdf"] = [0x25, 0x50, 0x44, 0x46],
+            ["dbas/drafts/wip.png"] = [1],
+            ["dbas/.github/logo.png"] = [1],
+        };
+
+        var source = new ImportedDocsS3Source
+        {
+            Bucket = "docs-incoming",
+            Prefix = "dbas/",
+            Region = "us-east-1",
+            DestinationPath = "teams/dba",
+            Exclude = ["drafts/*"],
+        };
+        var config = new SiteConfig
+        {
+            ProjectRoot = projectRoot,
+            ImportedDocs = new ImportedDocsConfig { S3Sources = [source] },
+        };
+        var site = new SiteContext
+        {
+            Config = config,
+            Options = new BuildOptions(),
+            LoggerFactory = NullLoggerFactory.Instance,
+        };
+
+        var plugin = new ImportedDocsPlugin();
+        plugin.Configure(new FakeContext { Config = config });
+        plugin.S3ClientFactory = _ => new FakeS3Client(objects);
+
+        try
+        {
+            await plugin.OnImportAsync(site, default);
+
+            var page = Assert.Single(site.Pages);
+            Assert.Equal("teams/dba/password-rotation.md", page.RelativePath);
+
+            // The image link on the page must resolve to where the file was written.
+            var link = Netdocs.Core.Markdown.DocumentRenderer.ResolveResourceLink(
+                page.RelativePath, "assets-password-rotation/step-1.webp", isImage: true);
+            Assert.Equal("teams/dba/assets-password-rotation/step-1.webp", link);
+
+            var siteDir = config.AbsoluteSiteDir;
+            var imagePath = Path.Combine(siteDir, "teams", "dba", "assets-password-rotation", "step-1.webp");
+            var pdfPath = Path.Combine(siteDir, "teams", "dba", "assets-password-rotation", "runbook.pdf");
+            Assert.Equal(image, await File.ReadAllBytesAsync(imagePath));
+            Assert.True(File.Exists(pdfPath));
+            Assert.Contains(Path.GetFullPath(imagePath), site.WrittenOutputs.Keys);
+            Assert.Contains(Path.GetFullPath(pdfPath), site.WrittenOutputs.Keys);
+
+            Assert.False(File.Exists(Path.Combine(siteDir, "teams", "dba", "drafts", "wip.png")));
+            Assert.False(Directory.Exists(Path.Combine(siteDir, "teams", "dba", ".github")));
+            Assert.False(File.Exists(Path.Combine(siteDir, "teams", "dba", "password-rotation.md")));
+        }
+        finally
+        {
+            DeleteTree(projectRoot);
+        }
+    }
+
+    [Fact]
+    public async Task OnImportAsync_PulledDocs_CopiesAssetsAndHonorsExclude()
+    {
+        var origin = Path.Combine(Path.GetTempPath(), "netdocs-origin-" + Guid.NewGuid().ToString("N"));
+        var projectRoot = Path.Combine(Path.GetTempPath(), "netdocs-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(origin, "docs", "assets-guide"));
+        Directory.CreateDirectory(Path.Combine(origin, "docs", "private"));
+        Directory.CreateDirectory(projectRoot);
+        await File.WriteAllTextAsync(Path.Combine(origin, "docs", "guide.md"), "# Guide\n\n![](assets-guide/shot.png)");
+        await File.WriteAllBytesAsync(Path.Combine(origin, "docs", "assets-guide", "shot.png"), [1, 2, 3]);
+        await File.WriteAllBytesAsync(Path.Combine(origin, "docs", "private", "secret.png"), [4]);
+
+        LibGit2Sharp.Repository.Init(origin);
+        using (var repo = new LibGit2Sharp.Repository(origin))
+        {
+            LibGit2Sharp.Commands.Stage(repo, "*");
+            var who = new LibGit2Sharp.Signature("t", "t@t", DateTimeOffset.UtcNow);
+            repo.Commit("init", who, who, new LibGit2Sharp.CommitOptions());
+        }
+
+        var config = new SiteConfig
+        {
+            ProjectRoot = projectRoot,
+            ImportedDocs = new ImportedDocsConfig
+            {
+                PullSources =
+                [
+                    new ImportedDocsPullSource
+                    {
+                        Repository = origin,
+                        SourcePath = "docs",
+                        DestinationPath = "aws/iam",
+                        Exclude = ["private/*"],
+                    },
+                ],
+            },
+        };
+        var site = new SiteContext
+        {
+            Config = config,
+            Options = new BuildOptions(),
+            LoggerFactory = NullLoggerFactory.Instance,
+        };
+
+        var plugin = new ImportedDocsPlugin();
+        plugin.Configure(new FakeContext { Config = config });
+
+        try
+        {
+            await plugin.OnImportAsync(site, default);
+
+            Assert.Single(site.Pages);
+            var siteDir = config.AbsoluteSiteDir;
+            Assert.Equal(
+                [1, 2, 3],
+                await File.ReadAllBytesAsync(Path.Combine(siteDir, "aws", "iam", "assets-guide", "shot.png")));
+            Assert.False(Directory.Exists(Path.Combine(siteDir, "aws", "iam", "private")));
+        }
+        finally
+        {
+            DeleteTree(origin);
+            DeleteTree(projectRoot);
+        }
+    }
+
     [Fact]
     public async Task OnImportAsync_PushedDocs_ParsesFullFrontMatterAndSetsOutputPath()
     {
@@ -150,6 +312,7 @@ public class ImportedDocsPluginTests
             ---
             # Setup
             """);
+        await File.WriteAllTextAsync(Path.Combine(projectRoot, "imported", "guides", "diagram.svg"), "<svg/>");
 
         var config = new SiteConfig
         {
@@ -179,6 +342,7 @@ public class ImportedDocsPluginTests
             Assert.Equal("Set It Up", page.NavTitle);
             Assert.Equal(["Alpha", "Beta"], Assert.IsAssignableFrom<IEnumerable<object?>>(page.FrontMatter["tags"]));
             Assert.StartsWith("# Setup", page.RawMarkdown.TrimStart());
+            Assert.True(File.Exists(Path.Combine(config.AbsoluteSiteDir, "imported", "guides", "diagram.svg")));
         }
         finally
         {

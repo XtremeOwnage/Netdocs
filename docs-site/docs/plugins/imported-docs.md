@@ -40,6 +40,7 @@ needs to move to `appsettings.json` to use this plugin.
 - It runs after source docs are discovered.
 - It can add pages directly into `site.Pages`.
 - Imported pages then flow through the normal build pipeline.
+- Non-Markdown files (images, PDFs, other attachments) are copied into the site output at the same relative path beneath `destinationPath`.
 - Use it for push-based staging, Git pull imports, or S3 pull imports.
 
 ## Configuration Reference
@@ -621,6 +622,21 @@ Imported pages are also placed in the navigation tree at `destinationPath`, so t
 under the surrounding sections rather than at the site root. A `.pages` file in the matching
 directory of your own `docs/` tree — `docs/products/api/.pages` for the examples above —
 titles and orders the imported section, even though none of its pages live there.
+
+### Assets
+
+Every non-Markdown file under the source path is copied to the site output, keeping its
+relative path beneath `destinationPath`. Asset paths are not slugified, so relative image and
+file links in imported pages resolve the same way they do for local pages.
+
+| Source file | `destinationPath` | Output file |
+|---|---|---|
+| `assets-guide/step-1.webp` | `products/api` | `products/api/assets-guide/step-1.webp` |
+| `files/runbook.pdf` | `products/api` | `products/api/files/runbook.pdf` |
+
+- `exclude` patterns apply to assets as well as pages.
+- Paths with a dot-prefixed segment (`.git/`, `.github/`, `.pages`) are not copied.
+- A file in your own `docs/` tree at the same output path takes precedence.
 
 ## Build Pipeline Integration
 

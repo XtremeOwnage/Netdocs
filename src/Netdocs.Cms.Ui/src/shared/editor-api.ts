@@ -1,7 +1,7 @@
 // The API the in-page editor gives plugin editor scripts (ICmsExtension.EditorScript). A script
 // is an ES module; its default export is called with this object, also set as window.netdocsCms.
 // Keep it backward compatible: external plugins build against it. Bump `version` on additions.
-import yaml from 'js-yaml';
+import * as yaml from 'js-yaml';
 
 /** A fenced block a plugin editor works on, and how to write it back. */
 export interface PluginBlockContext {
@@ -67,5 +67,5 @@ export interface NetdocsEditorApi {
 
 export const yamlHelpers: NetdocsEditorApi['yaml'] = {
   parse: (text) => yaml.load(text),
-  stringify: (value) => yaml.dump(value, { lineWidth: -1, noRefs: true, quotingType: '"' }),
+  stringify: (value) => yaml.dump(value, { lineWidth: -1, noRefs: true, quoteStyle: 'double' }),
 };

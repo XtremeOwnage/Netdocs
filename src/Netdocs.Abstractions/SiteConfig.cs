@@ -365,7 +365,7 @@ public sealed class ImportedDocsS3Source
 
     /// <summary>
     /// S3 object prefix/folder path where docs are stored, e.g. "docs/" or "external-docs/api/".
-    /// Objects matching this prefix will be scanned for markdown files.
+    /// Markdown objects under this prefix become pages; other objects are copied as assets.
     /// </summary>
     public required string Prefix { get; init; }
 

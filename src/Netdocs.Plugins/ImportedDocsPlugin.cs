@@ -22,6 +22,9 @@ public sealed class ImportedDocsPlugin : IPlugin, IImportHook
     private SlugifyConfig? _slugify;
     private ILogger _logger = null!;
 
+    /// <summary>Creates the S3 client for a source. Replaced in tests.</summary>
+    internal Func<ImportedDocsS3Source, IAmazonS3> S3ClientFactory { get; set; } = CreateS3Client;
+
     public string Name => "imported-docs";
 
     public void Configure(IPluginContext ctx)
@@ -80,11 +83,19 @@ public sealed class ImportedDocsPlugin : IPlugin, IImportHook
         }
 
         var count = 0;
-        var mdFiles = Directory.EnumerateFiles(pushedPath, "*.md", SearchOption.AllDirectories);
+        var assets = 0;
 
-        foreach (var file in mdFiles)
+        foreach (var file in Directory.EnumerateFiles(pushedPath, "*", SearchOption.AllDirectories))
         {
             if (ct.IsCancellationRequested) break;
+
+            if (!IsPage(file))
+            {
+                if (IsHidden(Path.GetRelativePath(pushedPath, file))) continue;
+                if (await CopyAssetFileAsync(site, file, Path.GetRelativePath(_projectRoot, file), null, ct))
+                    assets++;
+                continue;
+            }
 
             var page = await LoadPageFromFileAsync(file, _projectRoot, null, site);
             if (page is not null)
@@ -95,6 +106,8 @@ public sealed class ImportedDocsPlugin : IPlugin, IImportHook
             }
         }
 
+        if (assets > 0)
+            _logger.LogInformation("Copied {Count} assets from pushed docs", assets);
         return count;
     }
 
@@ -165,7 +178,7 @@ public sealed class ImportedDocsPlugin : IPlugin, IImportHook
 
         using var repo = new Repository(tempDir);
 
-        // Discover and import markdown files
+        // Import markdown files as pages and copy other files as assets
         var sourcePath = source.SourcePath ?? "docs";
         var docsPath = Path.Combine(tempDir, sourcePath);
 
@@ -182,17 +195,24 @@ public sealed class ImportedDocsPlugin : IPlugin, IImportHook
 
         var count = 0;
         var excludePatterns = source.Exclude?.ToList() ?? [];
-        var mdFiles = Directory.EnumerateFiles(docsPath, "*.md", SearchOption.AllDirectories);
+        var assets = 0;
 
-        foreach (var file in mdFiles)
+        foreach (var file in Directory.EnumerateFiles(docsPath, "*", SearchOption.AllDirectories))
         {
             if (ct.IsCancellationRequested) break;
 
-            // Check if file matches exclusion patterns
-            var relPath = Path.GetRelativePath(docsPath, file);
+            var relPath = Path.GetRelativePath(docsPath, file).Replace('\\', '/');
             if (ShouldExclude(relPath, excludePatterns))
             {
                 _logger.LogTrace("Skipping excluded file: {File}", relPath);
+                continue;
+            }
+
+            if (!IsPage(file))
+            {
+                if (IsHidden(relPath)) continue;
+                if (await CopyAssetFileAsync(site, file, relPath, source.DestinationPath, ct))
+                    assets++;
                 continue;
             }
 
@@ -205,7 +225,8 @@ public sealed class ImportedDocsPlugin : IPlugin, IImportHook
             }
         }
 
-        _logger.LogInformation("Imported {Count} pages from {Repository}", count, source.Repository);
+        _logger.LogInformation("Imported {Count} pages and {Assets} assets from {Repository}",
+            count, assets, source.Repository);
         return count;
     }
 
@@ -350,6 +371,77 @@ public sealed class ImportedDocsPlugin : IPlugin, IImportHook
             : destinationPath.Replace('\\', '/').Trim('/') + "/" + path;
     }
 
+    /// <summary>Markdown files become pages; everything else is copied as a static asset.</summary>
+    private static bool IsPage(string path) =>
+        path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(".markdown", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True for paths with a dot-prefixed segment (.git, .pages), which are not copied as assets.</summary>
+    private static bool IsHidden(string relativePath) =>
+        relativePath.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Any(seg => seg.StartsWith('.'));
+
+    /// <summary>Output path for an imported asset: the source-relative path beneath the destination,
+    /// unslugified, matching how page image and file links are resolved. Null if it would land
+    /// outside the site directory.</summary>
+    private static string? AssetOutputPath(SiteContext site, string relativePath, string? destinationPath)
+    {
+        var siteDir = Path.GetFullPath(site.Config.AbsoluteSiteDir);
+        var dest = Path.GetFullPath(Path.Combine(siteDir, CombineDestination(relativePath, destinationPath)));
+        var root = siteDir.EndsWith(Path.DirectorySeparatorChar) ? siteDir : siteDir + Path.DirectorySeparatorChar;
+        return dest.StartsWith(root, StringComparison.Ordinal) ? dest : null;
+    }
+
+    private async Task<bool> CopyAssetFileAsync(
+        SiteContext site, string file, string relativePath, string? destinationPath, CancellationToken ct)
+    {
+        var dest = AssetOutputPath(site, relativePath, destinationPath);
+        if (dest is null)
+        {
+            _logger.LogWarning("Skipping imported asset outside the site directory: {File}", relativePath);
+            return false;
+        }
+
+        try
+        {
+            await OutputWriter.CopyIfChangedAsync(site, file, dest, ct);
+            _logger.LogTrace("Copied imported asset {File} to {Dest}", file, dest);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to copy imported asset {File}", file);
+            return false;
+        }
+    }
+
+    private async Task<bool> CopyS3AssetAsync(
+        IAmazonS3 s3Client, ImportedDocsS3Source source, SiteContext site, string s3Key, string relPath, CancellationToken ct)
+    {
+        var dest = AssetOutputPath(site, relPath, source.DestinationPath);
+        if (dest is null)
+        {
+            _logger.LogWarning("Skipping S3 asset outside the site directory: s3://{Bucket}/{Key}", source.Bucket, s3Key);
+            return false;
+        }
+
+        try
+        {
+            using var response = await s3Client.GetObjectAsync(
+                new GetObjectRequest { BucketName = source.Bucket, Key = s3Key }, ct);
+            using var buffer = new MemoryStream();
+            await response.ResponseStream.CopyToAsync(buffer, ct);
+            await OutputWriter.WriteBytesTrackedAsync(site, dest, buffer.ToArray(), ct);
+            _logger.LogTrace("Copied S3 asset s3://{Bucket}/{Key} to {Dest}", source.Bucket, s3Key, dest);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to copy S3 asset s3://{Bucket}/{Key}", source.Bucket, s3Key);
+            return false;
+        }
+    }
+
     internal string ComputeUrl(string relativePath, string? destinationPath) =>
         ContentDiscovery.UrlFor(CombineDestination(relativePath, destinationPath), _slugify);
 
@@ -359,8 +451,9 @@ public sealed class ImportedDocsPlugin : IPlugin, IImportHook
 
         try
         {
-            var s3Client = CreateS3Client(source);
+            using var s3Client = S3ClientFactory(source);
             var count = 0;
+            var assets = 0;
             var excludePatterns = source.Exclude?.ToList() ?? [];
 
             // List all objects in the bucket with the given prefix
@@ -381,16 +474,25 @@ public sealed class ImportedDocsPlugin : IPlugin, IImportHook
                 {
                     if (ct.IsCancellationRequested) break;
 
-                    // Only process markdown files
-                    if (!obj.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                    // Folder placeholder objects carry no content.
+                    if (obj.Key.EndsWith('/'))
                         continue;
 
-                    // Get relative path from the prefix
                     var relPath = obj.Key.Substring(source.Prefix.Length).TrimStart('/');
+                    if (relPath.Length == 0)
+                        continue;
 
                     if (ShouldExclude(relPath, excludePatterns))
                     {
                         _logger.LogTrace("Skipping excluded file: {File}", relPath);
+                        continue;
+                    }
+
+                    if (!IsPage(obj.Key))
+                    {
+                        if (IsHidden(relPath)) continue;
+                        if (await CopyS3AssetAsync(s3Client, source, site, obj.Key, relPath, ct))
+                            assets++;
                         continue;
                     }
 
@@ -409,7 +511,8 @@ public sealed class ImportedDocsPlugin : IPlugin, IImportHook
                 // rather than paginating forever.
             } while (response.IsTruncated == true && !ct.IsCancellationRequested);
 
-            _logger.LogInformation("Imported {Count} pages from S3 bucket {Bucket}", count, source.Bucket);
+            _logger.LogInformation("Imported {Count} pages and {Assets} assets from S3 bucket {Bucket}",
+                count, assets, source.Bucket);
             return count;
         }
         catch (Exception ex)
@@ -419,7 +522,7 @@ public sealed class ImportedDocsPlugin : IPlugin, IImportHook
         }
     }
 
-    private IAmazonS3 CreateS3Client(ImportedDocsS3Source source)
+    private static IAmazonS3 CreateS3Client(ImportedDocsS3Source source)
     {
         var config = new AmazonS3Config { RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(source.Region) };
 

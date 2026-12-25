@@ -3,12 +3,12 @@ using Netdocs.Abstractions;
 using Netdocs.Core;
 using SixLabors.Fonts;
 using SixLabors.ImageSharp;
-using RectangularPolygon = SixLabors.ImageSharp.Drawing.RectangularPolygon;
 using SixLabors.ImageSharp.Drawing.Processing;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
+using RectangularPolygon = SixLabors.ImageSharp.Drawing.RectangularPolygon;
 
 namespace Netdocs.Plugins;
 

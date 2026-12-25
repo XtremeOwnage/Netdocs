@@ -132,6 +132,33 @@ public class SocialPluginTests
     }
 
     [Fact]
+    public void LayoutDefaultsAndOverrides()
+    {
+        var defaults = SocialCardOptions.Parse(Options(), palette: null);
+        Assert.Equal(76, defaults.TitleFontSize);
+        Assert.Equal(44, defaults.TitleMinFontSize);
+        Assert.Equal(3, defaults.TitleMaxLines);
+        Assert.Equal(2, defaults.DescriptionMaxLines);
+        Assert.True(defaults.Gradient);
+        Assert.True(defaults.ShowUrl);
+        Assert.True(defaults.ShowLogo);
+        Assert.Equal(0.6f, defaults.BackgroundOverlay);
+
+        var options = SocialCardOptions.Parse(Layout(
+            ("title_font_size", 40L), ("title_min_font_size", 60L), ("title_max_lines", 2L),
+            ("description_max_lines", 4L), ("gradient", false), ("show_url", false),
+            ("logo", false), ("background_overlay", 25L)), palette: null);
+        Assert.Equal(40, options.TitleFontSize);
+        Assert.Equal(40, options.TitleMinFontSize);
+        Assert.Equal(2, options.TitleMaxLines);
+        Assert.Equal(4, options.DescriptionMaxLines);
+        Assert.False(options.Gradient);
+        Assert.False(options.ShowUrl);
+        Assert.False(options.ShowLogo);
+        Assert.Equal(0.25f, options.BackgroundOverlay);
+    }
+
+    [Fact]
     public void UnknownKeysAreIgnored()
     {
         var options = SocialCardOptions.Parse(Options(("nope", "value"), ("cards_dir", "og")), palette: null);
@@ -271,6 +298,37 @@ public class SocialPluginTests
 
             // Every card must survive stale-file pruning.
             Assert.True(site.WrittenOutputs.ContainsKey(Path.GetFullPath(card)));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task LongTitleAndDescriptionRender()
+    {
+        if (!FontsAvailable) return;
+
+        var dir = TempDir();
+        try
+        {
+            var site = Site(new SiteConfig { ProjectRoot = dir, SiteName = "Docs", SiteUrl = "https://docs.example.com/sub/" });
+            site.Pages.Add(new Page
+            {
+                SourcePath = "",
+                RelativePath = "index.md",
+                Url = "",
+                Title = string.Join(' ', Enumerable.Repeat("Supercalifragilistic word", 30)),
+                FrontMatter = new Dictionary<string, object?> { ["description"] = new string('x', 500) },
+            });
+
+            var plugin = new SocialPlugin();
+            plugin.Configure(new FakeContext(Layout(("accent_width", 0L)), site.Config));
+            await plugin.OnBuildStartAsync(site, CancellationToken.None);
+            await plugin.OnBuildCompleteAsync(site, CancellationToken.None);
+
+            Assert.True(File.Exists(Path.Combine(site.Config.AbsoluteSiteDir, "assets", "social", "index.png")));
         }
         finally
         {

@@ -8,6 +8,13 @@ Generates Material-style **Open Graph social cards** for each page using
 [ImageSharp](https://github.com/SixLabors/ImageSharp). Cards default to 1200×630 PNG, are
 colored from the theme palette, and are referenced via `og:image` / `twitter:image` meta tags.
 
+## Layout
+
+- Header: logo and site name.
+- Body: page title and description, centered vertically. The title size is reduced to fit
+  `title_max_lines`; the description is cut at `description_max_lines`.
+- Footer: `site_url` host.
+
 ## Behaviour
 
 - Runs on **build and serve**. Cards are cached by file existence, so a serve session
@@ -39,18 +46,24 @@ colored from the theme palette, and are referenced via `og:image` / `twitter:ima
 | `height` | int | `630` | Card height in pixels. |
 | `background_color` | color | theme `primary` | Card background. |
 | `background_image` | path | – | Full-bleed image drawn behind the text, scaled to cover. Relative to the project root. |
+| `background_overlay` | int | `60` | Opacity (0–100) of the background color drawn over `background_image`. |
+| `gradient` | bool | `true` | Darken the background toward the bottom-right corner. |
 | `color` | color | `whitesmoke` | Title color. |
-| `description_color` | color | `#c9ccd1` | Site name + description color. |
+| `description_color` | color | `#c9ccd1` | Description and URL color. |
 | `accent_color` | color | theme `accent` | Color of the bar down the left edge. |
-| `accent_width` | int | `12` | Width of that bar in pixels; `0` hides it. |
-| `padding` | int | `70` | Space between the card edge and its content. |
-| `title_font_size` | int | `58` | Title size in points. |
+| `accent_width` | int | `12` | Width of that bar in pixels; `0` hides it and draws a short accent rule above the title. |
+| `padding` | int | `72` | Space between the card edge and its content. |
+| `title_font_size` | int | `76` | Largest title size in points. Long titles step down to `title_min_font_size`. |
+| `title_min_font_size` | int | `44` | Smallest title size. Text that still does not fit is cut with an ellipsis. |
+| `title_max_lines` | int | `3` | Maximum title lines. |
 | `description_font_size` | int | `30` | Description size in points. |
-| `site_name_font_size` | int | `28` | Site name size in points. |
+| `description_max_lines` | int | `2` | Maximum description lines, cut at a word with an ellipsis. |
+| `site_name_font_size` | int | `30` | Site name size in points. |
+| `show_url` | bool | `true` | Show the `site_url` host and path in the bottom-left corner. |
 | `font_family` | string | – | Preferred installed font family (e.g. `Roboto`). |
 | `font_path` | path | – | Explicit `.ttf`/`.otf` file, relative to the project root. Wins over `font_family` and needs nothing installed on the machine — the reliable choice for containers and CI. |
-| `logo` | path | – | Image drawn in the top-right corner, relative to the project root. |
-| `logo_size` | int | `96` | Logo height (and max width) in pixels. |
+| `logo` | path or `false` | theme `logo` | Image drawn before the site name, relative to the project root. Defaults to the theme logo when it is a PNG, JPEG or WebP. `false` hides it. |
+| `logo_size` | int | `72` | Logo height (and max width) in pixels. |
 | `title` | string | page title | Static title for every card. |
 | `description` | string | page/site description | Static description for every card. |
 | `description_length` | int | `180` | Truncate the description at this many characters. |

@@ -39,15 +39,29 @@ public sealed class SocialCardOptions
     public Color DescriptionColor { get; init; } = Color.ParseHex("c9ccd1");
     public Color AccentColor { get; init; } = Color.ParseHex("ff9800");
 
-    /// <summary>Width in pixels of the accent bar down the left edge. <c>0</c> hides it.</summary>
+    /// <summary>Darken the background toward the bottom-right corner.</summary>
+    public bool Gradient { get; init; } = true;
+
+    /// <summary>Opacity (0-1) of the background color drawn over <see cref="BackgroundImage"/>.</summary>
+    public float BackgroundOverlay { get; init; } = 0.6f;
+
+    /// <summary>Width in pixels of the accent bar down the left edge. <c>0</c> hides it and draws
+    /// a short accent rule above the title instead.</summary>
     public int AccentWidth { get; init; } = 12;
 
     /// <summary>Padding between the card edge and its text.</summary>
-    public int Padding { get; init; } = 70;
+    public int Padding { get; init; } = 72;
 
-    public float TitleFontSize { get; init; } = 58;
+    /// <summary>Largest title size. Long titles step down to <see cref="TitleMinFontSize"/>.</summary>
+    public float TitleFontSize { get; init; } = 76;
+    public float TitleMinFontSize { get; init; } = 44;
+    public int TitleMaxLines { get; init; } = 3;
+    public int DescriptionMaxLines { get; init; } = 2;
     public float DescriptionFontSize { get; init; } = 30;
-    public float SiteNameFontSize { get; init; } = 28;
+    public float SiteNameFontSize { get; init; } = 30;
+
+    /// <summary>Show the <c>site_url</c> host in the bottom-left corner.</summary>
+    public bool ShowUrl { get; init; } = true;
 
     /// <summary>Preferred font family name; falls back to the first usable system font.</summary>
     public string? FontFamily { get; init; }
@@ -60,11 +74,15 @@ public sealed class SocialCardOptions
     /// and scaled to cover the card.</summary>
     public string? BackgroundImage { get; init; }
 
-    /// <summary>Logo drawn in the top-right corner, relative to the project root.</summary>
+    /// <summary>Draw a logo. <c>logo: false</c> turns it off.</summary>
+    public bool ShowLogo { get; init; } = true;
+
+    /// <summary>Logo drawn before the site name, relative to the project root. Defaults to the
+    /// theme logo when that is a raster image.</summary>
     public string? Logo { get; init; }
 
     /// <summary>Height (and max width) of the logo in pixels.</summary>
-    public int LogoSize { get; init; } = 96;
+    public int LogoSize { get; init; } = 72;
 
     /// <summary>Static title override for every card (a page's own front matter still wins).</summary>
     public string? Title { get; init; }
@@ -97,6 +115,7 @@ public sealed class SocialCardOptions
 
         var background = MaterialColors.Primary(palette?.Primary);
         var accent = MaterialColors.Accent(palette?.Accent);
+        var titleSize = Clamp(Int(layout, "title_font_size", 76), 8, 400);
 
         return new SocialCardOptions
         {
@@ -115,17 +134,24 @@ public sealed class SocialCardOptions
             DescriptionColor = ColorOf(layout, "description_color", Color.ParseHex("c9ccd1")),
             AccentColor = ColorOf(layout, "accent_color", accent),
             AccentWidth = Clamp(Int(layout, "accent_width", 12), 0, 400),
-            Padding = Clamp(Int(layout, "padding", 70), 0, 400),
+            Padding = Clamp(Int(layout, "padding", 72), 0, 400),
+            Gradient = Bool(layout, "gradient", true),
+            BackgroundOverlay = Clamp(Int(layout, "background_overlay", 60), 0, 100) / 100f,
 
-            TitleFontSize = Clamp(Int(layout, "title_font_size", 58), 8, 400),
+            TitleFontSize = titleSize,
+            TitleMinFontSize = Math.Min(titleSize, Clamp(Int(layout, "title_min_font_size", 44), 8, 400)),
+            TitleMaxLines = Clamp(Int(layout, "title_max_lines", 3), 1, 10),
             DescriptionFontSize = Clamp(Int(layout, "description_font_size", 30), 8, 400),
-            SiteNameFontSize = Clamp(Int(layout, "site_name_font_size", 28), 8, 400),
+            DescriptionMaxLines = Clamp(Int(layout, "description_max_lines", 2), 1, 10),
+            SiteNameFontSize = Clamp(Int(layout, "site_name_font_size", 30), 8, 400),
+            ShowUrl = Bool(layout, "show_url", true),
 
             FontFamily = Text(layout, "font_family"),
             FontPath = Text(layout, "font_path"),
             BackgroundImage = Text(layout, "background_image"),
             Logo = Text(layout, "logo"),
-            LogoSize = Clamp(Int(layout, "logo_size", 96), 8, 1000),
+            ShowLogo = !(layout.GetValueOrDefault("logo") is false or "false"),
+            LogoSize = Clamp(Int(layout, "logo_size", 72), 8, 1000),
 
             Title = Text(layout, "title"),
             Description = Text(layout, "description"),

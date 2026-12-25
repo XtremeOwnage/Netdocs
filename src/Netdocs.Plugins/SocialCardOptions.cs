@@ -60,6 +60,9 @@ public sealed class SocialCardOptions
     public float DescriptionFontSize { get; init; } = 30;
     public float SiteNameFontSize { get; init; } = 30;
 
+    /// <summary>Draw the page's <c>cover</c> image, or its first local image, on the right side.</summary>
+    public bool PageImage { get; init; } = true;
+
     /// <summary>Show the <c>site_url</c> host in the bottom-left corner.</summary>
     public bool ShowUrl { get; init; } = true;
 
@@ -145,6 +148,7 @@ public sealed class SocialCardOptions
             DescriptionMaxLines = Clamp(Int(layout, "description_max_lines", 2), 1, 10),
             SiteNameFontSize = Clamp(Int(layout, "site_name_font_size", 30), 8, 400),
             ShowUrl = Bool(layout, "show_url", true),
+            PageImage = Bool(layout, "page_image", true),
 
             FontFamily = Text(layout, "font_family"),
             FontPath = Text(layout, "font_path"),

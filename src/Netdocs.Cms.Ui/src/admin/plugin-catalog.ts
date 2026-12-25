@@ -160,6 +160,7 @@ export const pluginCatalog: PluginInfo[] = [
       { key: 'description_max_lines', label: 'Description lines', type: 'int', default: 2, group: layout },
       { key: 'site_name_font_size', label: 'Site name size', type: 'int', default: 30, group: layout },
       { key: 'show_url', label: 'Show site URL', type: 'bool', default: true, group: layout },
+      { key: 'page_image', label: 'Show page image', type: 'bool', default: true, hint: "The page's cover front matter, or its first local image.", group: layout },
       { key: 'font_family', label: 'Font family', type: 'string', hint: 'An installed font, such as Roboto.', group: layout },
       { key: 'font_path', label: 'Font file', type: 'string', hint: '.ttf or .otf, relative to the project root. Most reliable in CI.', group: layout },
       { key: 'logo', label: 'Logo', type: 'string', hint: 'Relative to the project root. Default: the theme logo, if PNG/JPEG/WebP. false hides it.', group: layout },

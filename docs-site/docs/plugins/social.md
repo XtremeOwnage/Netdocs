@@ -14,6 +14,20 @@ colored from the theme palette, and are referenced via `og:image` / `twitter:ima
 - Body: page title and description, centered vertically. The title size is reduced to fit
   `title_max_lines`; the description is cut at `description_max_lines`.
 - Footer: `site_url` host.
+- Page image: shown on the right 40% of the card when the page has one.
+
+### Page image
+
+The card uses the page's `cover` front matter, or else the first local image in the page
+content. Remote images, SVGs, images under 300×200 pixels and images sized under 200 pixels in
+the markup (`{ width=20 }`) are skipped. `cover` is resolved against the page's folder, then
+the docs folder.
+
+```yaml
+---
+cover: images/rack.jpg
+---
+```
 
 ## Behaviour
 
@@ -59,6 +73,7 @@ colored from the theme palette, and are referenced via `og:image` / `twitter:ima
 | `description_font_size` | int | `30` | Description size in points. |
 | `description_max_lines` | int | `2` | Maximum description lines, cut at a word with an ellipsis. |
 | `site_name_font_size` | int | `30` | Site name size in points. |
+| `page_image` | bool | `true` | Draw the page's image on the right side of the card. See [page image](#page-image). |
 | `show_url` | bool | `true` | Show the `site_url` host and path in the bottom-left corner. |
 | `font_family` | string | – | Preferred installed font family (e.g. `Roboto`). |
 | `font_path` | path | – | Explicit `.ttf`/`.otf` file, relative to the project root. Wins over `font_family` and needs nothing installed on the machine — the reliable choice for containers and CI. |

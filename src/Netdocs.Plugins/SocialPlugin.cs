@@ -17,7 +17,7 @@ namespace Netdocs.Plugins;
 /// format and output directory are configurable through <see cref="SocialCardOptions"/>; with no
 /// options at all the card is drawn from the theme palette.
 /// </summary>
-public sealed class SocialPlugin : IPlugin, IBuildHook
+public sealed partial class SocialPlugin : IPlugin, IBuildHook
 {
     private ILogger _log = null!;
     private SocialCardOptions _options = new();
@@ -86,7 +86,8 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
 
             var (title, description) = CardText(site, page);
-            using var image = RenderCard(title, site.Config.SiteName, description, fonts.Value, background, logo);
+            using var pageImage = _options.PageImage ? LoadPageImage(site, page) : null;
+            using var image = RenderCard(title, site.Config.SiteName, description, fonts.Value, background, logo, pageImage);
             Save(image, dest);
             Interlocked.Increment(ref count);
         });
@@ -121,13 +122,14 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
     }
 
     private Image<Rgba32> RenderCard(string title, string siteName, string description,
-        CardFonts fonts, Image? background, Image? logo)
+        CardFonts fonts, Image? background, Image? logo, Image? pageImage)
     {
         var o = _options;
         var image = new Image<Rgba32>(o.Width, o.Height);
         var pad = o.Padding;
         var left = pad + o.AccentWidth;
-        var textWidth = o.Width - left - pad;
+        var panelWidth = pageImage is null ? 0 : (int)(o.Width * 0.4f);
+        var textWidth = o.Width - panelWidth - left - pad;
 
         image.Mutate(ctx =>
         {
@@ -150,6 +152,18 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
                 ctx.DrawImage(scaled, 1f);
                 if (o.BackgroundOverlay > 0)
                     ctx.Fill(o.BackgroundColor.WithAlpha(o.BackgroundOverlay));
+            }
+
+            if (pageImage is not null)
+            {
+                using var scaled = pageImage.Clone(c => c.Resize(new ResizeOptions
+                {
+                    Size = new Size(panelWidth, o.Height),
+                    Mode = ResizeMode.Crop,
+                }));
+                using var panel = scaled.CloneAs<Rgba32>();
+                FadeLeftEdge(panel, (int)Math.Min(panelWidth / 2f, o.Width * 0.12f));
+                ctx.DrawImage(panel, new Point(o.Width - panelWidth, 0), 1f);
             }
 
             if (o.AccentWidth > 0)
@@ -177,7 +191,7 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
                 var nameOptions = new RichTextOptions(fonts.SiteName)
                 {
                     Origin = new PointF(headerX, nameY),
-                    WrappingLength = o.Width - pad - headerX,
+                    WrappingLength = o.Width - panelWidth - pad - headerX,
                 };
                 ctx.DrawText(nameOptions, FitLines(siteName, nameOptions, 1), o.TitleColor.WithAlpha(0.9f));
                 headerHeight = Math.Max(headerHeight, nameSize.Height);
@@ -295,6 +309,24 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
             ? (uri.AbsolutePath.Trim('/') is { Length: > 0 } path ? $"{uri.Host}/{path}" : uri.Host)
             : null;
 
+    /// <summary>Ramps alpha from 0 to opaque across the first <paramref name="width"/> columns.</summary>
+    private static void FadeLeftEdge(Image<Rgba32> image, int width)
+    {
+        if (width <= 0) return;
+        image.ProcessPixelRows(rows =>
+        {
+            for (var y = 0; y < rows.Height; y++)
+            {
+                var row = rows.GetRowSpan(y);
+                for (var x = 0; x < Math.Min(width, row.Length); x++)
+                {
+                    var t = (float)x / width;
+                    row[x].A = (byte)(row[x].A * t * t * (3 - 2 * t));
+                }
+            }
+        });
+    }
+
     private static Color Mix(Color a, Color b, float amount)
     {
         var x = a.ToPixel<Rgba32>();
@@ -336,6 +368,96 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
             return null;
         }
     }
+
+    /// <summary>The page's <c>cover</c> front matter, or else the first local image in its
+    /// content. Null when there is none or it cannot be read.</summary>
+    private Image? LoadPageImage(SiteContext site, Page page)
+    {
+        if (page.FrontMatter.GetValueOrDefault("cover") is string cover && cover.Trim().Length > 0)
+            return LoadImageFile(site, page, cover);
+
+        foreach (System.Text.RegularExpressions.Match match in ImgTag().Matches(page.HtmlContent))
+        {
+            // Skip images sized as icons or badges in the markup.
+            var size = ImgSize().Match(match.Value);
+            if (size.Success && int.TryParse(size.Groups[1].Value, out var px) && px < 200) continue;
+
+            if (LoadImageFile(site, page, System.Net.WebUtility.HtmlDecode(match.Groups[1].Value)) is { } found)
+                return found;
+        }
+        return null;
+    }
+
+    private Image? LoadImageFile(SiteContext site, Page page, string src)
+    {
+        src = src.Split('?', '#')[0].Trim();
+        if (src.Length == 0 || src.Contains("://") || src.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+            || src.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+            return null;
+        src = Uri.UnescapeDataString(src);
+
+        var docsDir = site.Config.AbsoluteDocsDir;
+        var siteDir = site.Config.AbsoluteSiteDir;
+        var candidates = new List<string>();
+        if (src.StartsWith('/'))
+        {
+            candidates.Add(Path.Combine(siteDir, src.TrimStart('/')));
+            candidates.Add(Path.Combine(docsDir, src.TrimStart('/')));
+        }
+        else
+        {
+            // Relative to the page URL (rendered HTML), then to the source file (markdown).
+            var fromUrl = NormalizeRelative(page.Url.Contains('/') ? page.Url[..(page.Url.LastIndexOf('/') + 1)] + src : src);
+            if (fromUrl is not null)
+            {
+                candidates.Add(Path.Combine(siteDir, fromUrl));
+                candidates.Add(Path.Combine(docsDir, fromUrl));
+            }
+            var sourceDir = Path.GetDirectoryName(page.RelativePath.Replace('\\', '/')) ?? "";
+            if (NormalizeRelative(Path.Combine(sourceDir, src).Replace('\\', '/')) is { } fromSource)
+                candidates.Add(Path.Combine(docsDir, fromSource));
+        }
+
+        foreach (var candidate in candidates)
+        {
+            if (!File.Exists(candidate)) continue;
+            try
+            {
+                // Skip icons and badges.
+                var info = Image.Identify(candidate);
+                if (info.Width < 300 || info.Height < 200) return null;
+                return Image.Load(candidate);
+            }
+            catch (Exception ex) when (ex is IOException or UnknownImageFormatException or InvalidImageContentException or NotSupportedException)
+            {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Collapses <c>.</c> and <c>..</c> segments; null when the path climbs above the root.</summary>
+    private static string? NormalizeRelative(string path)
+    {
+        var parts = new List<string>();
+        foreach (var part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".") continue;
+            if (part == "..")
+            {
+                if (parts.Count == 0) return null;
+                parts.RemoveAt(parts.Count - 1);
+            }
+            else parts.Add(part);
+        }
+        return string.Join(Path.DirectorySeparatorChar, parts);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("<img\\b[^>]*?\\bsrc\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex ImgTag();
+
+    [System.Text.RegularExpressions.GeneratedRegex("\\b(?:width|height)\\s*=\\s*[\"']?(\\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex ImgSize();
 
     /// <summary>The theme logo (relative to the docs dir), when it is a raster image.</summary>
     private Image? LoadThemeLogo()

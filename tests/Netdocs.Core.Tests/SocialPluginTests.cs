@@ -143,11 +143,12 @@ public class SocialPluginTests
         Assert.True(defaults.ShowUrl);
         Assert.True(defaults.ShowLogo);
         Assert.Equal(0.6f, defaults.BackgroundOverlay);
+        Assert.True(defaults.PageImage);
 
         var options = SocialCardOptions.Parse(Layout(
             ("title_font_size", 40L), ("title_min_font_size", 60L), ("title_max_lines", 2L),
             ("description_max_lines", 4L), ("gradient", false), ("show_url", false),
-            ("logo", false), ("background_overlay", 25L)), palette: null);
+            ("logo", false), ("background_overlay", 25L), ("page_image", false)), palette: null);
         Assert.Equal(40, options.TitleFontSize);
         Assert.Equal(40, options.TitleMinFontSize);
         Assert.Equal(2, options.TitleMaxLines);
@@ -156,6 +157,7 @@ public class SocialPluginTests
         Assert.False(options.ShowUrl);
         Assert.False(options.ShowLogo);
         Assert.Equal(0.25f, options.BackgroundOverlay);
+        Assert.False(options.PageImage);
     }
 
     [Fact]
@@ -329,6 +331,46 @@ public class SocialPluginTests
             await plugin.OnBuildCompleteAsync(site, CancellationToken.None);
 
             Assert.True(File.Exists(Path.Combine(site.Config.AbsoluteSiteDir, "assets", "social", "index.png")));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PageImageIsDrawnOnTheRight()
+    {
+        if (!FontsAvailable) return;
+
+        var dir = TempDir();
+        try
+        {
+            var site = Site(new SiteConfig { ProjectRoot = dir, SiteName = "Docs" });
+            Directory.CreateDirectory(Path.Combine(site.Config.AbsoluteDocsDir, "img"));
+            using (var photo = new Image<SixLabors.ImageSharp.PixelFormats.Rgba32>(800, 600, Color.Red))
+                photo.SaveAsPng(Path.Combine(site.Config.AbsoluteDocsDir, "img", "photo.png"));
+
+            site.Pages.Add(new Page
+            {
+                SourcePath = "",
+                RelativePath = "a.md",
+                Url = "a/",
+                Title = "A",
+                HtmlContent = "<p><img src=\"../img/photo.png\" alt=\"\"></p>",
+            });
+            site.Pages.Add(new Page { SourcePath = "", RelativePath = "b.md", Url = "b/", Title = "B" });
+
+            var plugin = new SocialPlugin();
+            plugin.Configure(new FakeContext(Options(), site.Config));
+            await plugin.OnBuildStartAsync(site, CancellationToken.None);
+            await plugin.OnBuildCompleteAsync(site, CancellationToken.None);
+
+            var social = Path.Combine(site.Config.AbsoluteSiteDir, "assets", "social");
+            using var withImage = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(Path.Combine(social, "a.png"));
+            using var without = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(Path.Combine(social, "b.png"));
+            Assert.Equal(Color.Red.ToPixel<SixLabors.ImageSharp.PixelFormats.Rgba32>(), withImage[1190, 315]);
+            Assert.NotEqual(Color.Red.ToPixel<SixLabors.ImageSharp.PixelFormats.Rgba32>(), without[1190, 315]);
         }
         finally
         {

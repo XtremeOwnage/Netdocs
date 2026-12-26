@@ -25,6 +25,10 @@ public sealed class SocialCardOptions
     /// <summary>Output directory, relative to the site root.</summary>
     public string CardsDir { get; init; } = "assets/social";
 
+    /// <summary>Layout name (looked up in <c>&lt;custom_dir&gt;/partials/social/</c>, then the theme)
+    /// or a path to a <c>.yml</c>/<c>.json</c> layout file.</summary>
+    public string CardsLayout { get; init; } = "default";
+
     /// <summary>Output image format: <c>png</c> (default), <c>jpeg</c>, or <c>webp</c>.</summary>
     public SocialCardFormat Format { get; init; } = SocialCardFormat.Png;
 
@@ -131,6 +135,7 @@ public sealed class SocialCardOptions
             Cache = Bool(options, "cache", true),
             EnabledOnServe = Bool(options, "enabled_on_serve", true),
             CardsDir = Text(options, "cards_dir") ?? "assets/social",
+            CardsLayout = Text(options, "cards_layout") ?? "default",
             Format = ParseFormat(Text(options, "format")),
             Quality = Clamp(Int(options, "quality", 90), 1, 100),
 

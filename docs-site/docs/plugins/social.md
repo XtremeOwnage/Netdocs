@@ -49,6 +49,7 @@ cover: images/rack.jpg
 | `cache` | bool | `true` | Reuse previously generated cards when unchanged. |
 | `enabled_on_serve` | bool | `true` | Generate cards during `serve`. Set `false` to skip on serve (build/production still generates). |
 | `cards_dir` | string | `assets/social` | Output directory, relative to the site root. |
+| `cards_layout` | string | `default` | Layout name, or a path to a `.yml`/`.json` layout file relative to the project root. See [layouts](#layouts). |
 | `format` | string | `png` | Image format: `png`, `jpeg`, or `webp`. |
 | `quality` | int | `90` | Encoder quality (1–100) for `jpeg` / `webp`. Ignored for `png`. |
 
@@ -126,6 +127,78 @@ read is logged as a warning and skipped.
   }
 }
 ```
+
+## Layouts
+
+A card is drawn from a layout file: an ordered list of layers. The built-in layout is
+`partials/social/default.yml` in the theme. To change it, copy it to
+`<custom_dir>/partials/social/default.yml`. To keep several, save them under other names in
+the same folder and set `cards_layout` to the name. `cards_layout` also accepts a file path.
+JSON works as well as YAML.
+
+```yaml
+layers:
+  - type: rect
+    color: background
+
+  - type: image
+    source: page_image
+    when: has_page_image
+
+  - type: rect
+    when: has_page_image
+    color: background
+    opacity: 0.6
+
+  - id: title
+    type: text
+    content: "{{ title }}"
+    x: left
+    y: 200
+    width: width - left - padding
+    size: 80
+    min_size: 44
+    max_lines: 3
+    weight: bold
+    color: title_color
+
+  - type: text
+    content: "{{ page.category | string.upcase }}"
+    x: left
+    y: bottom("title") + 20
+    size: 24
+    color: accent
+```
+
+### Layer types
+
+| Type | Fields |
+|---|---|
+| `rect` | `x`, `y`, `width`, `height`, `color`, `opacity`, `radius`, `gradient` (`from`, `to`, `from_opacity`, `to_opacity`, `direction`: `horizontal`, `vertical`, `diagonal`) |
+| `image` | `source` (`page_image`, `background_image`, `logo`, or a path relative to the project root), `x`, `y`, `width`, `height` or `size`, `fit` (`cover`, `contain`), `circle` (color drawn behind the image), `radius`, `opacity` |
+| `text` | `content` (Scriban template), `x`, `y`, `width`, `size`, `min_size`, `max_lines`, `max_height`, `line_height`, `weight` (`regular`, `bold`), `color`, `opacity`, `align` (`left`, `center`, `right`), `anchor` (`top`, `bottom`) |
+
+Every layer also takes `id` and `when`. A layer is skipped when `when` is false. `x` and `y`
+default to 0; `width` and `height` default to the rest of the card. A text layer steps its size
+down from `size` to `min_size` until it fits `max_lines` and `max_height`, then cuts the text
+with an ellipsis.
+
+### Expressions
+
+Numbers, colors and `when` accept [Scriban](https://github.com/scriban/scriban) expressions.
+
+| Variables | |
+|---|---|
+| Card | `width`, `height`, `padding`, `left` (padding plus `accent_width`), `accent_width`, `gradient` |
+| Sizes | `title_font_size`, `title_min_font_size`, `title_max_lines`, `description_font_size`, `description_max_lines`, `site_name_font_size`, `logo_size`, `background_overlay` |
+| Colors | `background`, `background_dark`, `accent`, `title_color`, `description_color`, `site_name_color`, `url_color`, `logo_background` |
+| Text | `title`, `description`, `site_name`, `site_url`, `url` (host and path of `site_url`), `page` (front matter) |
+| Flags | `has_page_image`, `has_background_image`, `has_logo`, `has_description`, `has_url` |
+
+Functions: `iif(condition, a, b)`, and `top(id)`, `bottom(id)`, `right(id)` and `drawn(id)` for
+layers drawn earlier. The sizes and colors come from `cards_layout_options`, so a layout that uses
+them still responds to those options. A layer that fails to evaluate is skipped with a warning.
+A layout that fails to parse falls back to the built-in layout.
 
 ## Per-page overrides
 

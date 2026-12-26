@@ -140,6 +140,7 @@ export const pluginCatalog: PluginInfo[] = [
       { key: 'enabled_on_serve', label: 'Also while serving', type: 'bool', default: true, hint: 'Off speeds up netdocs serve. Builds still make cards.' },
       { key: 'cache', label: 'Reuse unchanged cards', type: 'bool', default: true },
       { key: 'cards_dir', label: 'Output folder', type: 'string', default: 'assets/social' },
+      { key: 'cards_layout', label: 'Layout', type: 'string', default: 'default', hint: 'A name in <custom_dir>/partials/social/, or a .yml/.json file path.' },
       { key: 'format', label: 'Image format', type: 'select', choices: ['png', 'jpeg', 'webp'], default: 'png' },
       { key: 'quality', label: 'Quality (jpeg/webp)', type: 'int', default: 90 },
       { key: 'width', label: 'Width', type: 'int', default: 1200, group: layout },

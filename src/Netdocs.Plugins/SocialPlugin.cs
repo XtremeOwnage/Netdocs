@@ -70,6 +70,8 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
         var fonts = _fonts;
         if (fonts is null) return;
 
+        var layout = LoadLayout(site.Config);
+        var renderer = new SocialCardRenderer(_options, fonts.Value.Family, _log, _projectRoot);
         using var background = LoadImage(_options.BackgroundImage, "background_image");
         using var logo = _options.ShowLogo ? LoadImage(_options.Logo, "logo") ?? LoadThemeLogo() : null;
 
@@ -87,7 +89,8 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
 
             var (title, description) = CardText(site, page);
             using var pageImage = _options.PageImage ? LoadPageImage(site, page) : null;
-            using var image = RenderCard(title, site.Config.SiteName, description, fonts.Value, background, logo, pageImage);
+            using var image = renderer.Render(layout, new SocialCardData(
+                title, description, site.Config.SiteName, _siteUrl, page.FrontMatter, pageImage, background, logo));
             Save(image, dest);
             Interlocked.Increment(ref count);
         });
@@ -119,210 +122,6 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
             ?? "";
 
         return (title, description);
-    }
-
-    private Image<Rgba32> RenderCard(string title, string siteName, string description,
-        CardFonts fonts, Image? background, Image? logo, Image? pageImage)
-    {
-        var o = _options;
-        var image = new Image<Rgba32>(o.Width, o.Height);
-        var pad = o.Padding;
-        var left = pad + o.AccentWidth;
-        var fullWidth = o.Width - left - pad;
-        var textWidth = pageImage is null ? fullWidth : (int)(fullWidth * 0.78f);
-
-        image.Mutate(ctx =>
-        {
-            ctx.Fill(o.BackgroundColor);
-            if (o.Gradient)
-            {
-                var dark = Mix(o.BackgroundColor, Color.Black, 0.45f);
-                ctx.Fill(new LinearGradientBrush(new PointF(0, 0), new PointF(o.Width, o.Height),
-                    GradientRepetitionMode.None,
-                    new ColorStop(0, o.BackgroundColor), new ColorStop(1, dark)));
-            }
-
-            // A page image replaces the background image.
-            var backdrop = pageImage ?? background;
-            if (backdrop is not null)
-            {
-                using var scaled = backdrop.Clone(c => c.Resize(new ResizeOptions
-                {
-                    Size = new Size(o.Width, o.Height),
-                    Mode = ResizeMode.Crop,
-                }));
-                ctx.DrawImage(scaled, 1f);
-                if (o.BackgroundOverlay > 0)
-                    ctx.Fill(o.BackgroundColor.WithAlpha(o.BackgroundOverlay));
-                if (pageImage is not null)
-                    ctx.Fill(new LinearGradientBrush(new PointF(0, 0), new PointF(o.Width, 0),
-                        GradientRepetitionMode.None,
-                        new ColorStop(0, o.BackgroundColor.WithAlpha(0.2f)), new ColorStop(1, o.BackgroundColor)));
-            }
-
-            if (o.AccentWidth > 0)
-                ctx.Fill(o.AccentColor, new RectangularPolygon(0, 0, o.AccentWidth, o.Height));
-
-            // Header: logo and site name.
-            var headerHeight = 0f;
-            var headerX = (float)left;
-            if (logo is not null)
-            {
-                using var badge = LogoBadge(logo);
-                ctx.DrawImage(badge, new Point(left, pad), 1f);
-                headerHeight = badge.Height;
-                headerX += badge.Width + o.SiteNameFontSize * 0.6f;
-            }
-
-            if (siteName.Length > 0)
-            {
-                var nameSize = TextMeasurer.MeasureSize(siteName, new TextOptions(fonts.SiteName));
-                var nameY = pad + Math.Max(0, (headerHeight - nameSize.Height) / 2);
-                var nameOptions = new RichTextOptions(fonts.SiteName)
-                {
-                    Origin = new PointF(headerX, nameY),
-                    WrappingLength = o.Width - pad - headerX,
-                };
-                ctx.DrawText(nameOptions, FitLines(siteName, nameOptions, 1), o.SiteNameColor);
-                headerHeight = Math.Max(headerHeight, nameSize.Height);
-            }
-
-            // Footer: site host.
-            var footerTop = (float)(o.Height - pad);
-            if (o.ShowUrl && SiteHost(_siteUrl) is { } host)
-            {
-                var urlOptions = new RichTextOptions(fonts.Url)
-                {
-                    Origin = new PointF(left, o.Height - pad),
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                };
-                ctx.DrawText(urlOptions, host, o.UrlColor);
-                footerTop -= TextMeasurer.MeasureSize(host, new TextOptions(fonts.Url)).Height;
-            }
-
-            // Body, top-anchored under the header: accent rule, title, description.
-            var y = pad + Math.Max(headerHeight, o.LogoSize) + o.Height * 0.12f;
-            var bodyBottom = footerTop - o.Height * 0.06f;
-            if (o.AccentWidth == 0)
-            {
-                ctx.Fill(o.AccentColor, new RectangularPolygon(left, y, o.Width * 0.083f, Math.Max(4, o.Height / 105f)));
-                y += o.Height * 0.055f;
-            }
-
-            var descGap = o.DescriptionFontSize * 0.5f;
-            var desc = Truncate(description, o.DescriptionLength);
-            RichTextOptions? descOptions = null;
-            var descHeight = 0f;
-            if (desc.Length > 0)
-            {
-                descOptions = new RichTextOptions(fonts.Description) { WrappingLength = textWidth, LineSpacing = 1.25f };
-                desc = FitLines(desc, descOptions, o.DescriptionMaxLines);
-                descHeight = BlockHeight(desc, descOptions);
-            }
-
-            var available = bodyBottom - y - (descHeight > 0 ? descGap + descHeight : 0);
-            var (titleOptions, titleText) = FitTitle(title, fonts.Family, textWidth, available);
-            titleOptions.Origin = new PointF(left, y);
-            ctx.DrawText(titleOptions, titleText, o.TitleColor);
-            y += BlockHeight(titleText, titleOptions);
-
-            if (descOptions is not null)
-            {
-                descOptions.Origin = new PointF(left, y + descGap);
-                ctx.DrawText(descOptions, desc, o.DescriptionColor);
-            }
-        });
-
-        return image;
-    }
-
-    /// <summary>The logo scaled to <see cref="SocialCardOptions.LogoSize"/>, on a circle of
-    /// <see cref="SocialCardOptions.LogoBackground"/> when one is set.</summary>
-    private Image<Rgba32> LogoBadge(Image logo)
-    {
-        var o = _options;
-        if (o.LogoBackground is not { } fill)
-            return logo.CloneAs<Rgba32>().Clone(c => c.Resize(new ResizeOptions
-            {
-                Size = new Size(o.LogoSize, o.LogoSize),
-                Mode = ResizeMode.Max,
-            }));
-
-        var badge = new Image<Rgba32>(o.LogoSize, o.LogoSize);
-        var inner = (int)(o.LogoSize * 0.78f);
-        using var scaled = logo.CloneAs<Rgba32>().Clone(c => c.Resize(new ResizeOptions
-        {
-            Size = new Size(inner, inner),
-            Mode = ResizeMode.Max,
-        }));
-        badge.Mutate(c =>
-        {
-            c.Fill(fill, new SixLabors.ImageSharp.Drawing.EllipsePolygon(o.LogoSize / 2f, o.LogoSize / 2f, o.LogoSize / 2f));
-            c.DrawImage(scaled, new Point((o.LogoSize - scaled.Width) / 2, (o.LogoSize - scaled.Height) / 2), 1f);
-        });
-        return badge;
-    }
-
-    /// <summary>Largest title size, stepping down to <see cref="SocialCardOptions.TitleMinFontSize"/>,
-    /// that fits the line limit and the space left; truncated with an ellipsis if none does.</summary>
-    private (RichTextOptions Options, string Text) FitTitle(string title, FontFamily family, float width, float height)
-    {
-        var o = _options;
-        RichTextOptions? last = null;
-        for (var size = o.TitleFontSize; size >= o.TitleMinFontSize; size -= 2)
-        {
-            last = new RichTextOptions(family.CreateFont(size, FontStyle.Bold)) { WrappingLength = width, LineSpacing = 1.05f };
-            if (TextMeasurer.CountLines(title, last) <= o.TitleMaxLines && BlockHeight(title, last) <= height)
-                return (last, title);
-        }
-
-        last ??= new RichTextOptions(family.CreateFont(o.TitleMinFontSize, FontStyle.Bold)) { WrappingLength = width, LineSpacing = 1.05f };
-        return (last, FitLines(title, last, o.TitleMaxLines));
-    }
-
-    /// <summary>Height of the wrapped text as line boxes, so spacing does not depend on which glyphs it holds.</summary>
-    private static float BlockHeight(string text, TextOptions options) =>
-        TextMeasurer.CountLines(text, options) * options.Font.Size * options.LineSpacing * 1.2f;
-
-    /// <summary>Cuts <paramref name="text"/> at a word boundary so it wraps to at most
-    /// <paramref name="maxLines"/> lines, adding an ellipsis when cut.</summary>
-    private static string FitLines(string text, TextOptions options, int maxLines)
-    {
-        if (TextMeasurer.CountLines(text, options) <= maxLines) return text;
-
-        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        int lo = 0, hi = words.Length - 1;
-        while (lo < hi)
-        {
-            var mid = (lo + hi + 1) / 2;
-            if (TextMeasurer.CountLines(Join(words, mid), options) <= maxLines) lo = mid;
-            else hi = mid - 1;
-        }
-
-        if (lo > 0) return Join(words, lo);
-
-        // A single word too long for the line: cut by characters.
-        var word = words.Length > 0 ? words[0] : text;
-        for (var n = word.Length - 1; n > 0; n--)
-            if (TextMeasurer.CountLines(word[..n] + "…", options) <= maxLines)
-                return word[..n] + "…";
-        return "…";
-    }
-
-    private static string Join(string[] words, int count) =>
-        string.Join(' ', words, 0, count).TrimEnd(',', '.', ';', ':', '-', ' ') + "…";
-
-    private static string? SiteHost(string? siteUrl) =>
-        Uri.TryCreate(siteUrl, UriKind.Absolute, out var uri) && uri.Host.Length > 0
-            ? (uri.AbsolutePath.Trim('/') is { Length: > 0 } path ? $"{uri.Host}/{path}" : uri.Host)
-            : null;
-
-    private static Color Mix(Color a, Color b, float amount)
-    {
-        var x = a.ToPixel<Rgba32>();
-        var y = b.ToPixel<Rgba32>();
-        byte Lerp(byte p, byte q) => (byte)Math.Round(p + (q - p) * amount);
-        return Color.FromRgba(Lerp(x.R, y.R), Lerp(x.G, y.G), Lerp(x.B, y.B), x.A);
     }
 
     private void Save(Image image, string path)
@@ -357,6 +156,50 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
             _log.LogWarning("social: could not load {Option} '{Path}' ({Message}); ignoring", optionName, configured, ex.Message);
             return null;
         }
+    }
+
+    /// <summary>
+    /// <c>cards_layout</c>: a file path (<c>.yml</c>, <c>.yaml</c>, <c>.json</c>, relative to the
+    /// project root) or a layout name looked up in <c>&lt;custom_dir&gt;/partials/social/</c>, then the
+    /// theme. Falls back to the built-in layout when the layout is missing or invalid.
+    /// </summary>
+    private SocialCardLayout LoadLayout(SiteConfig config)
+    {
+        var name = _options.CardsLayout;
+        var candidates = new List<string>();
+        if (name.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            candidates.Add(Path.IsPathRooted(name) ? name : Path.Combine(_projectRoot, name));
+        }
+        else
+        {
+            var dirs = new List<string>();
+            if (!string.IsNullOrEmpty(config.Theme.CustomDir))
+                dirs.Add(Path.Combine(_projectRoot, config.Theme.CustomDir, "partials", "social"));
+            dirs.Add(Path.Combine(ThemePaths.TemplatesDir, "partials", "social"));
+            foreach (var dir in dirs)
+                foreach (var ext in new[] { ".yml", ".yaml", ".json" })
+                    candidates.Add(Path.Combine(dir, name + ext));
+        }
+
+        foreach (var path in candidates)
+        {
+            if (!File.Exists(path)) continue;
+            try
+            {
+                return SocialCardLayout.Parse(File.ReadAllText(path), Path.GetRelativePath(_projectRoot, path));
+            }
+            catch (FormatException ex)
+            {
+                _log.LogWarning("social: invalid layout ({Message}); using the built-in layout", ex.Message);
+                return SocialCardLayout.BuiltIn();
+            }
+        }
+
+        if (name != "default")
+            _log.LogWarning("social: cards_layout '{Layout}' not found; using the built-in layout", name);
+        return SocialCardLayout.BuiltIn();
     }
 
     /// <summary>The page's <c>cover</c> front matter, or else the first local image in its
@@ -464,21 +307,14 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
         }
     }
 
-    private static string Truncate(string s, int max) =>
-        s.Length <= max ? s : s[..max].TrimEnd() + "…";
-
-    private readonly record struct CardFonts(FontFamily Family, Font Description, Font SiteName, Font Url);
+    private readonly record struct CardFonts(FontFamily Family);
 
     private CardFonts? LoadFonts()
     {
         var family = ResolveFontFamily();
         if (family is null) return null;
 
-        return new CardFonts(
-            family.Value,
-            family.Value.CreateFont(_options.DescriptionFontSize, FontStyle.Regular),
-            family.Value.CreateFont(_options.SiteNameFontSize, FontStyle.Bold),
-            family.Value.CreateFont(_options.SiteNameFontSize * 0.9f, FontStyle.Regular));
+        return new CardFonts(family.Value);
     }
 
     private FontFamily? ResolveFontFamily()

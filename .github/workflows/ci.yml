@@ -32,8 +32,15 @@ jobs:
   cms-ui:
     name: CMS UI bundle
     runs-on: ubuntu-latest
+    env:
+      DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository }}
+    # Write access to commit the rebuilt bundle to Dependabot PR branches.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.DEPENDABOT_PR == 'true' && github.head_ref || '' }}
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -47,6 +54,16 @@ jobs:
         run: |
           npm ci
           npm run build
+
+      - name: Commit the rebuilt bundle to the Dependabot PR
+        if: env.DEPENDABOT_PR == 'true'
+        run: |
+          git add -A src/Netdocs.Cli/Cms/wwwroot
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Rebuild CMS UI bundle"
+          git push origin "HEAD:${GITHUB_HEAD_REF}"
 
       - name: Check the committed bundle is up to date
         run: |

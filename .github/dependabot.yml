@@ -63,8 +63,8 @@ updates:
           - "*"
 
   # The local CMS admin app and in-page editor (src/Netdocs.Cms.Ui). A bump here needs
-  # `npm run build` so the committed bundle in src/Netdocs.Cli/Cms/wwwroot matches; the CI
-  # "CMS UI bundle" job fails until it does.
+  # `npm run build` so the committed bundle in src/Netdocs.Cli/Cms/wwwroot matches. On Dependabot
+  # PRs the CI "CMS UI bundle" job rebuilds it and commits the result to the PR branch.
   - package-ecosystem: "npm"
     directory: "/src/Netdocs.Cms.Ui"
     schedule:

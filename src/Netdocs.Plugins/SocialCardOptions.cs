@@ -7,8 +7,8 @@ namespace Netdocs.Plugins;
 /// Resolved configuration for the <c>social</c> plugin: the plugin's own switches plus the
 /// <c>cards_layout_options</c> block that controls how a card is drawn.
 ///
-/// <para>Everything has a default derived from the theme palette, so an empty
-/// <c>{ "name": "social" }</c> keeps the previous behaviour. Values are parsed once at configure
+/// <para>Everything has a default (the accent comes from the theme palette), so an empty
+/// <c>{ "name": "social" }</c> works. Values are parsed once at configure
 /// time; parsing is deliberately separate from drawing so it can be tested without a font.</para>
 /// </summary>
 public sealed class SocialCardOptions
@@ -34,33 +34,35 @@ public sealed class SocialCardOptions
     public int Width { get; init; } = 1200;
     public int Height { get; init; } = 630;
 
-    public Color BackgroundColor { get; init; } = Color.ParseHex("42464e");
-    public Color TitleColor { get; init; } = Color.WhiteSmoke;
-    public Color DescriptionColor { get; init; } = Color.ParseHex("c9ccd1");
+    public Color BackgroundColor { get; init; } = Color.ParseHex("111214");
+    public Color TitleColor { get; init; } = Color.ParseHex("fafafa");
+    public Color DescriptionColor { get; init; } = Color.ParseHex("8c9196");
+    public Color SiteNameColor { get; init; } = Color.ParseHex("cdcdcd");
+    public Color UrlColor { get; init; } = Color.ParseHex("6e7378");
     public Color AccentColor { get; init; } = Color.ParseHex("ff9800");
 
     /// <summary>Darken the background toward the bottom-right corner.</summary>
-    public bool Gradient { get; init; } = true;
+    public bool Gradient { get; init; }
 
     /// <summary>Opacity (0-1) of the background color drawn over <see cref="BackgroundImage"/>.</summary>
-    public float BackgroundOverlay { get; init; } = 0.6f;
+    public float BackgroundOverlay { get; init; } = 0.55f;
 
     /// <summary>Width in pixels of the accent bar down the left edge. <c>0</c> hides it and draws
     /// a short accent rule above the title instead.</summary>
-    public int AccentWidth { get; init; } = 12;
+    public int AccentWidth { get; init; }
 
     /// <summary>Padding between the card edge and its text.</summary>
-    public int Padding { get; init; } = 72;
+    public int Padding { get; init; } = 68;
 
     /// <summary>Largest title size. Long titles step down to <see cref="TitleMinFontSize"/>.</summary>
-    public float TitleFontSize { get; init; } = 76;
+    public float TitleFontSize { get; init; } = 80;
     public float TitleMinFontSize { get; init; } = 44;
     public int TitleMaxLines { get; init; } = 3;
     public int DescriptionMaxLines { get; init; } = 2;
-    public float DescriptionFontSize { get; init; } = 30;
-    public float SiteNameFontSize { get; init; } = 30;
+    public float DescriptionFontSize { get; init; } = 28;
+    public float SiteNameFontSize { get; init; } = 27;
 
-    /// <summary>Draw the page's <c>cover</c> image, or its first local image, on the right side.</summary>
+    /// <summary>Draw the page's <c>cover</c> image, or its first local image, behind the text.</summary>
     public bool PageImage { get; init; } = true;
 
     /// <summary>Show the <c>site_url</c> host in the bottom-left corner.</summary>
@@ -85,7 +87,11 @@ public sealed class SocialCardOptions
     public string? Logo { get; init; }
 
     /// <summary>Height (and max width) of the logo in pixels.</summary>
-    public int LogoSize { get; init; } = 72;
+    public int LogoSize { get; init; } = 52;
+
+    /// <summary>Circle drawn behind the logo, for icons that do not show on a dark card. Null
+    /// (<c>logo_background: none</c>) draws the logo as-is.</summary>
+    public Color? LogoBackground { get; init; } = Color.White;
 
     /// <summary>Static title override for every card (a page's own front matter still wins).</summary>
     public string? Title { get; init; }
@@ -108,7 +114,7 @@ public sealed class SocialCardOptions
     public Netdocs.Core.SocialCardSettings PathSettings => new(CardsDir, Extension);
 
     /// <summary>
-    /// Parses plugin options over palette-derived defaults. Unknown keys are ignored and
+    /// Parses plugin options over the defaults. Unknown keys are ignored and
     /// unparseable values fall back to the default, so a typo degrades the card instead of
     /// failing the build.
     /// </summary>
@@ -116,9 +122,8 @@ public sealed class SocialCardOptions
     {
         var layout = Map(options, "cards_layout_options");
 
-        var background = MaterialColors.Primary(palette?.Primary);
         var accent = MaterialColors.Accent(palette?.Accent);
-        var titleSize = Clamp(Int(layout, "title_font_size", 76), 8, 400);
+        var titleSize = Clamp(Int(layout, "title_font_size", 80), 8, 400);
 
         return new SocialCardOptions
         {
@@ -132,21 +137,23 @@ public sealed class SocialCardOptions
             Width = Clamp(Int(layout, "width", 1200), 200, 4000),
             Height = Clamp(Int(layout, "height", 630), 200, 4000),
 
-            BackgroundColor = ColorOf(layout, "background_color", background),
-            TitleColor = ColorOf(layout, "color", Color.WhiteSmoke),
-            DescriptionColor = ColorOf(layout, "description_color", Color.ParseHex("c9ccd1")),
+            BackgroundColor = ColorOf(layout, "background_color", Color.ParseHex("111214")),
+            TitleColor = ColorOf(layout, "color", Color.ParseHex("fafafa")),
+            DescriptionColor = ColorOf(layout, "description_color", Color.ParseHex("8c9196")),
+            SiteNameColor = ColorOf(layout, "site_name_color", Color.ParseHex("cdcdcd")),
+            UrlColor = ColorOf(layout, "url_color", Color.ParseHex("6e7378")),
             AccentColor = ColorOf(layout, "accent_color", accent),
-            AccentWidth = Clamp(Int(layout, "accent_width", 12), 0, 400),
-            Padding = Clamp(Int(layout, "padding", 72), 0, 400),
-            Gradient = Bool(layout, "gradient", true),
-            BackgroundOverlay = Clamp(Int(layout, "background_overlay", 60), 0, 100) / 100f,
+            AccentWidth = Clamp(Int(layout, "accent_width", 0), 0, 400),
+            Padding = Clamp(Int(layout, "padding", 68), 0, 400),
+            Gradient = Bool(layout, "gradient", false),
+            BackgroundOverlay = Clamp(Int(layout, "background_overlay", 55), 0, 100) / 100f,
 
             TitleFontSize = titleSize,
             TitleMinFontSize = Math.Min(titleSize, Clamp(Int(layout, "title_min_font_size", 44), 8, 400)),
             TitleMaxLines = Clamp(Int(layout, "title_max_lines", 3), 1, 10),
-            DescriptionFontSize = Clamp(Int(layout, "description_font_size", 30), 8, 400),
+            DescriptionFontSize = Clamp(Int(layout, "description_font_size", 28), 8, 400),
             DescriptionMaxLines = Clamp(Int(layout, "description_max_lines", 2), 1, 10),
-            SiteNameFontSize = Clamp(Int(layout, "site_name_font_size", 30), 8, 400),
+            SiteNameFontSize = Clamp(Int(layout, "site_name_font_size", 27), 8, 400),
             ShowUrl = Bool(layout, "show_url", true),
             PageImage = Bool(layout, "page_image", true),
 
@@ -155,7 +162,8 @@ public sealed class SocialCardOptions
             BackgroundImage = Text(layout, "background_image"),
             Logo = Text(layout, "logo"),
             ShowLogo = !(layout.GetValueOrDefault("logo") is false or "false"),
-            LogoSize = Clamp(Int(layout, "logo_size", 72), 8, 1000),
+            LogoSize = Clamp(Int(layout, "logo_size", 52), 8, 1000),
+            LogoBackground = Text(layout, "logo_background") is "none" or "transparent" ? null : ColorOf(layout, "logo_background", Color.White),
 
             Title = Text(layout, "title"),
             Description = Text(layout, "description"),

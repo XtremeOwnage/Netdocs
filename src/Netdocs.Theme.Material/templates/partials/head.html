@@ -16,6 +16,10 @@
     <meta name="description" content="{{ config.site_description }}">
     {{ if config.site_author }}<meta name="author" content="{{ config.site_author }}">{{ end }}
     <title>{{ if !is_homepage && page.display_title != "" }}{{ page.display_title }} - {{ end }}{{ config.site_name }}</title>
+    {{~ favicon = config.theme.favicon ?? config.theme.logo ~}}
+    {{~ if favicon ~}}
+    <link rel="icon" href="{{ if favicon | string.contains "://" }}{{ favicon }}{{ else }}{{ base_url }}{{ strip_slash favicon }}{{ end }}">
+    {{~ end ~}}
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="{{ config.site_name }}">
     <meta property="og:title" content="{{ if page.display_title != '' }}{{ page.display_title }}{{ else }}{{ config.site_name }}{{ end }}">

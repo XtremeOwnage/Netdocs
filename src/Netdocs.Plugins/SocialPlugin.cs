@@ -128,8 +128,8 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
         var image = new Image<Rgba32>(o.Width, o.Height);
         var pad = o.Padding;
         var left = pad + o.AccentWidth;
-        var panelWidth = pageImage is null ? 0 : (int)(o.Width * 0.4f);
-        var textWidth = o.Width - panelWidth - left - pad;
+        var fullWidth = o.Width - left - pad;
+        var textWidth = pageImage is null ? fullWidth : (int)(fullWidth * 0.78f);
 
         image.Mutate(ctx =>
         {
@@ -142,9 +142,11 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
                     new ColorStop(0, o.BackgroundColor), new ColorStop(1, dark)));
             }
 
-            if (background is not null)
+            // A page image replaces the background image.
+            var backdrop = pageImage ?? background;
+            if (backdrop is not null)
             {
-                using var scaled = background.Clone(c => c.Resize(new ResizeOptions
+                using var scaled = backdrop.Clone(c => c.Resize(new ResizeOptions
                 {
                     Size = new Size(o.Width, o.Height),
                     Mode = ResizeMode.Crop,
@@ -152,18 +154,10 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
                 ctx.DrawImage(scaled, 1f);
                 if (o.BackgroundOverlay > 0)
                     ctx.Fill(o.BackgroundColor.WithAlpha(o.BackgroundOverlay));
-            }
-
-            if (pageImage is not null)
-            {
-                using var scaled = pageImage.Clone(c => c.Resize(new ResizeOptions
-                {
-                    Size = new Size(panelWidth, o.Height),
-                    Mode = ResizeMode.Crop,
-                }));
-                using var panel = scaled.CloneAs<Rgba32>();
-                FadeLeftEdge(panel, (int)Math.Min(panelWidth / 2f, o.Width * 0.12f));
-                ctx.DrawImage(panel, new Point(o.Width - panelWidth, 0), 1f);
+                if (pageImage is not null)
+                    ctx.Fill(new LinearGradientBrush(new PointF(0, 0), new PointF(o.Width, 0),
+                        GradientRepetitionMode.None,
+                        new ColorStop(0, o.BackgroundColor.WithAlpha(0.2f)), new ColorStop(1, o.BackgroundColor)));
             }
 
             if (o.AccentWidth > 0)
@@ -174,14 +168,10 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
             var headerX = (float)left;
             if (logo is not null)
             {
-                using var scaled = logo.Clone(c => c.Resize(new ResizeOptions
-                {
-                    Size = new Size(o.LogoSize, o.LogoSize),
-                    Mode = ResizeMode.Max,
-                }));
-                ctx.DrawImage(scaled, new Point(left, pad), 1f);
-                headerHeight = scaled.Height;
-                headerX += scaled.Width + o.SiteNameFontSize * 0.7f;
+                using var badge = LogoBadge(logo);
+                ctx.DrawImage(badge, new Point(left, pad), 1f);
+                headerHeight = badge.Height;
+                headerX += badge.Width + o.SiteNameFontSize * 0.6f;
             }
 
             if (siteName.Length > 0)
@@ -191,9 +181,9 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
                 var nameOptions = new RichTextOptions(fonts.SiteName)
                 {
                     Origin = new PointF(headerX, nameY),
-                    WrappingLength = o.Width - panelWidth - pad - headerX,
+                    WrappingLength = o.Width - pad - headerX,
                 };
-                ctx.DrawText(nameOptions, FitLines(siteName, nameOptions, 1), o.TitleColor.WithAlpha(0.9f));
+                ctx.DrawText(nameOptions, FitLines(siteName, nameOptions, 1), o.SiteNameColor);
                 headerHeight = Math.Max(headerHeight, nameSize.Height);
             }
 
@@ -206,18 +196,20 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
                     Origin = new PointF(left, o.Height - pad),
                     VerticalAlignment = VerticalAlignment.Bottom,
                 };
-                ctx.DrawText(urlOptions, host, o.DescriptionColor);
+                ctx.DrawText(urlOptions, host, o.UrlColor);
                 footerTop -= TextMeasurer.MeasureSize(host, new TextOptions(fonts.Url)).Height;
             }
 
-            // Body: accent rule, title, description, centred between header and footer.
-            var gap = o.Height * 0.06f;
-            var bodyTop = pad + headerHeight + gap;
-            var bodyBottom = footerTop - gap;
-            var ruleHeight = o.AccentWidth > 0 ? 0f : 6f;
-            var ruleGap = ruleHeight > 0 ? o.TitleFontSize * 0.45f : 0f;
-            var descGap = o.DescriptionFontSize * 0.35f;
+            // Body, top-anchored under the header: accent rule, title, description.
+            var y = pad + Math.Max(headerHeight, o.LogoSize) + o.Height * 0.12f;
+            var bodyBottom = footerTop - o.Height * 0.06f;
+            if (o.AccentWidth == 0)
+            {
+                ctx.Fill(o.AccentColor, new RectangularPolygon(left, y, o.Width * 0.083f, Math.Max(4, o.Height / 105f)));
+                y += o.Height * 0.055f;
+            }
 
+            var descGap = o.DescriptionFontSize * 0.5f;
             var desc = Truncate(description, o.DescriptionLength);
             RichTextOptions? descOptions = null;
             var descHeight = 0f;
@@ -228,22 +220,11 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
                 descHeight = BlockHeight(desc, descOptions);
             }
 
-            var available = bodyBottom - bodyTop - ruleHeight - ruleGap - (descHeight > 0 ? descGap + descHeight : 0);
+            var available = bodyBottom - y - (descHeight > 0 ? descGap + descHeight : 0);
             var (titleOptions, titleText) = FitTitle(title, fonts.Family, textWidth, available);
-            var titleHeight = BlockHeight(titleText, titleOptions);
-
-            var total = ruleHeight + ruleGap + titleHeight + (descHeight > 0 ? descGap + descHeight : 0);
-            var y = bodyTop + Math.Max(0, (bodyBottom - bodyTop - total) / 2);
-
-            if (ruleHeight > 0)
-            {
-                ctx.Fill(o.AccentColor, new RectangularPolygon(left, y, o.TitleFontSize * 1.2f, ruleHeight));
-                y += ruleHeight + ruleGap;
-            }
-
             titleOptions.Origin = new PointF(left, y);
             ctx.DrawText(titleOptions, titleText, o.TitleColor);
-            y += titleHeight;
+            y += BlockHeight(titleText, titleOptions);
 
             if (descOptions is not null)
             {
@@ -255,6 +236,33 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
         return image;
     }
 
+    /// <summary>The logo scaled to <see cref="SocialCardOptions.LogoSize"/>, on a circle of
+    /// <see cref="SocialCardOptions.LogoBackground"/> when one is set.</summary>
+    private Image<Rgba32> LogoBadge(Image logo)
+    {
+        var o = _options;
+        if (o.LogoBackground is not { } fill)
+            return logo.CloneAs<Rgba32>().Clone(c => c.Resize(new ResizeOptions
+            {
+                Size = new Size(o.LogoSize, o.LogoSize),
+                Mode = ResizeMode.Max,
+            }));
+
+        var badge = new Image<Rgba32>(o.LogoSize, o.LogoSize);
+        var inner = (int)(o.LogoSize * 0.78f);
+        using var scaled = logo.CloneAs<Rgba32>().Clone(c => c.Resize(new ResizeOptions
+        {
+            Size = new Size(inner, inner),
+            Mode = ResizeMode.Max,
+        }));
+        badge.Mutate(c =>
+        {
+            c.Fill(fill, new SixLabors.ImageSharp.Drawing.EllipsePolygon(o.LogoSize / 2f, o.LogoSize / 2f, o.LogoSize / 2f));
+            c.DrawImage(scaled, new Point((o.LogoSize - scaled.Width) / 2, (o.LogoSize - scaled.Height) / 2), 1f);
+        });
+        return badge;
+    }
+
     /// <summary>Largest title size, stepping down to <see cref="SocialCardOptions.TitleMinFontSize"/>,
     /// that fits the line limit and the space left; truncated with an ellipsis if none does.</summary>
     private (RichTextOptions Options, string Text) FitTitle(string title, FontFamily family, float width, float height)
@@ -263,12 +271,12 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
         RichTextOptions? last = null;
         for (var size = o.TitleFontSize; size >= o.TitleMinFontSize; size -= 2)
         {
-            last = new RichTextOptions(family.CreateFont(size, FontStyle.Bold)) { WrappingLength = width, LineSpacing = 1.1f };
+            last = new RichTextOptions(family.CreateFont(size, FontStyle.Bold)) { WrappingLength = width, LineSpacing = 1.05f };
             if (TextMeasurer.CountLines(title, last) <= o.TitleMaxLines && BlockHeight(title, last) <= height)
                 return (last, title);
         }
 
-        last ??= new RichTextOptions(family.CreateFont(o.TitleMinFontSize, FontStyle.Bold)) { WrappingLength = width, LineSpacing = 1.1f };
+        last ??= new RichTextOptions(family.CreateFont(o.TitleMinFontSize, FontStyle.Bold)) { WrappingLength = width, LineSpacing = 1.05f };
         return (last, FitLines(title, last, o.TitleMaxLines));
     }
 
@@ -308,24 +316,6 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
         Uri.TryCreate(siteUrl, UriKind.Absolute, out var uri) && uri.Host.Length > 0
             ? (uri.AbsolutePath.Trim('/') is { Length: > 0 } path ? $"{uri.Host}/{path}" : uri.Host)
             : null;
-
-    /// <summary>Ramps alpha from 0 to opaque across the first <paramref name="width"/> columns.</summary>
-    private static void FadeLeftEdge(Image<Rgba32> image, int width)
-    {
-        if (width <= 0) return;
-        image.ProcessPixelRows(rows =>
-        {
-            for (var y = 0; y < rows.Height; y++)
-            {
-                var row = rows.GetRowSpan(y);
-                for (var x = 0; x < Math.Min(width, row.Length); x++)
-                {
-                    var t = (float)x / width;
-                    row[x].A = (byte)(row[x].A * t * t * (3 - 2 * t));
-                }
-            }
-        });
-    }
 
     private static Color Mix(Color a, Color b, float amount)
     {
@@ -488,7 +478,7 @@ public sealed partial class SocialPlugin : IPlugin, IBuildHook
             family.Value,
             family.Value.CreateFont(_options.DescriptionFontSize, FontStyle.Regular),
             family.Value.CreateFont(_options.SiteNameFontSize, FontStyle.Bold),
-            family.Value.CreateFont(_options.SiteNameFontSize * 0.85f, FontStyle.Regular));
+            family.Value.CreateFont(_options.SiteNameFontSize * 0.9f, FontStyle.Regular));
     }
 
     private FontFamily? ResolveFontFamily()

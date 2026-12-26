@@ -11,10 +11,10 @@ colored from the theme palette, and are referenced via `og:image` / `twitter:ima
 ## Layout
 
 - Header: logo and site name.
-- Body: page title and description, centered vertically. The title size is reduced to fit
+- Accent rule, then the page title and description. The title size is reduced to fit
   `title_max_lines`; the description is cut at `description_max_lines`.
 - Footer: `site_url` host.
-- Page image: shown on the right 40% of the card when the page has one.
+- Page image: drawn behind the text, darkened toward the right, when the page has one.
 
 ### Page image
 
@@ -58,27 +58,30 @@ cover: images/rack.jpg
 |---|---|---|---|
 | `width` | int | `1200` | Card width in pixels. |
 | `height` | int | `630` | Card height in pixels. |
-| `background_color` | color | theme `primary` | Card background. |
+| `background_color` | color | `#111214` | Card background. |
 | `background_image` | path | – | Full-bleed image drawn behind the text, scaled to cover. Relative to the project root. |
-| `background_overlay` | int | `60` | Opacity (0–100) of the background color drawn over `background_image`. |
-| `gradient` | bool | `true` | Darken the background toward the bottom-right corner. |
-| `color` | color | `whitesmoke` | Title color. |
-| `description_color` | color | `#c9ccd1` | Description and URL color. |
-| `accent_color` | color | theme `accent` | Color of the bar down the left edge. |
-| `accent_width` | int | `12` | Width of that bar in pixels; `0` hides it and draws a short accent rule above the title. |
-| `padding` | int | `72` | Space between the card edge and its content. |
-| `title_font_size` | int | `76` | Largest title size in points. Long titles step down to `title_min_font_size`. |
+| `background_overlay` | int | `55` | Opacity (0–100) of the background color drawn over a background or page image. |
+| `gradient` | bool | `false` | Darken the background toward the bottom-right corner. |
+| `color` | color | `#fafafa` | Title color. |
+| `description_color` | color | `#8c9196` | Description color. |
+| `site_name_color` | color | `#cdcdcd` | Site name color. |
+| `url_color` | color | `#6e7378` | URL color. |
+| `accent_color` | color | theme `accent` | Color of the rule above the title (or the left bar). |
+| `accent_width` | int | `0` | Width of a bar down the left edge. `0` draws a short rule above the title instead. |
+| `padding` | int | `68` | Space between the card edge and its content. |
+| `title_font_size` | int | `80` | Largest title size in points. Long titles step down to `title_min_font_size`. |
 | `title_min_font_size` | int | `44` | Smallest title size. Text that still does not fit is cut with an ellipsis. |
 | `title_max_lines` | int | `3` | Maximum title lines. |
-| `description_font_size` | int | `30` | Description size in points. |
+| `description_font_size` | int | `28` | Description size in points. |
 | `description_max_lines` | int | `2` | Maximum description lines, cut at a word with an ellipsis. |
-| `site_name_font_size` | int | `30` | Site name size in points. |
-| `page_image` | bool | `true` | Draw the page's image on the right side of the card. See [page image](#page-image). |
+| `site_name_font_size` | int | `27` | Site name size in points. |
+| `page_image` | bool | `true` | Draw the page's image behind the text, darkened. See [page image](#page-image). |
 | `show_url` | bool | `true` | Show the `site_url` host and path in the bottom-left corner. |
 | `font_family` | string | – | Preferred installed font family (e.g. `Roboto`). |
 | `font_path` | path | – | Explicit `.ttf`/`.otf` file, relative to the project root. Wins over `font_family` and needs nothing installed on the machine — the reliable choice for containers and CI. |
 | `logo` | path or `false` | theme `logo` | Image drawn before the site name, relative to the project root. Defaults to the theme logo when it is a PNG, JPEG or WebP. `false` hides it. |
-| `logo_size` | int | `72` | Logo height (and max width) in pixels. |
+| `logo_size` | int | `52` | Logo height (and max width) in pixels. |
+| `logo_background` | color or `none` | `#ffffff` | Circle drawn behind the logo, for dark icons on a dark card. `none` draws the logo as-is. |
 | `title` | string | page title | Static title for every card. |
 | `description` | string | page/site description | Static description for every card. |
 | `description_length` | int | `180` | Truncate the description at this many characters. |

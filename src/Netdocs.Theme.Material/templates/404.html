@@ -3,6 +3,10 @@
 <head>
   <meta charset="utf-8">
   <title>404 - {{ config.site_name }}</title>
+  {{~ favicon = config.theme.favicon ?? config.theme.logo ~}}
+  {{~ if favicon ~}}
+  <link rel="icon" href="{{ if favicon | string.contains "://" }}{{ favicon }}{{ else }}{{ base_url }}{{ strip_slash favicon }}{{ end }}">
+  {{~ end ~}}
   <link rel="stylesheet" href="{{ base_url }}assets/vendor/material/stylesheets/main.ec1eaa64.min.css">
   <link rel="stylesheet" href="{{ base_url }}assets/vendor/material/stylesheets/palette.ab4e12ef.min.css">
 </head>

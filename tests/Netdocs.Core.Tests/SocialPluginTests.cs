@@ -53,17 +53,18 @@ public class SocialPluginTests
         Assert.Equal(SocialCardFormat.Png, options.Format);
         Assert.Equal(1200, options.Width);
         Assert.Equal(630, options.Height);
-        Assert.Equal(12, options.AccentWidth);
+        Assert.Equal(0, options.AccentWidth);
+        Assert.Equal(Color.ParseHex("111214"), options.BackgroundColor);
+        Assert.Equal(Color.White, options.LogoBackground);
         Assert.Equal(".png", options.Extension);
     }
 
     [Fact]
-    public void PaletteDrivesTheDefaultColors()
+    public void PaletteAccentDrivesTheAccentColor()
     {
         var palette = new PaletteConfig { Primary = "blue", Accent = "pink" };
         var options = SocialCardOptions.Parse(Options(), palette);
 
-        Assert.Equal(Color.ParseHex("2196f3"), options.BackgroundColor);
         Assert.Equal(Color.ParseHex("ff4081"), options.AccentColor);
     }
 
@@ -90,7 +91,7 @@ public class SocialPluginTests
     public void UnparseableColorKeepsTheDefault()
     {
         var options = SocialCardOptions.Parse(Layout(("background_color", "not-a-color")), palette: null);
-        Assert.Equal(Color.ParseHex("42464e"), options.BackgroundColor);
+        Assert.Equal(Color.ParseHex("111214"), options.BackgroundColor);
     }
 
     [Theory]
@@ -135,25 +136,26 @@ public class SocialPluginTests
     public void LayoutDefaultsAndOverrides()
     {
         var defaults = SocialCardOptions.Parse(Options(), palette: null);
-        Assert.Equal(76, defaults.TitleFontSize);
+        Assert.Equal(80, defaults.TitleFontSize);
         Assert.Equal(44, defaults.TitleMinFontSize);
         Assert.Equal(3, defaults.TitleMaxLines);
         Assert.Equal(2, defaults.DescriptionMaxLines);
-        Assert.True(defaults.Gradient);
+        Assert.False(defaults.Gradient);
         Assert.True(defaults.ShowUrl);
         Assert.True(defaults.ShowLogo);
-        Assert.Equal(0.6f, defaults.BackgroundOverlay);
+        Assert.Equal(0.55f, defaults.BackgroundOverlay);
         Assert.True(defaults.PageImage);
 
         var options = SocialCardOptions.Parse(Layout(
             ("title_font_size", 40L), ("title_min_font_size", 60L), ("title_max_lines", 2L),
-            ("description_max_lines", 4L), ("gradient", false), ("show_url", false),
+            ("description_max_lines", 4L), ("gradient", true), ("logo_background", "none"), ("show_url", false),
             ("logo", false), ("background_overlay", 25L), ("page_image", false)), palette: null);
         Assert.Equal(40, options.TitleFontSize);
         Assert.Equal(40, options.TitleMinFontSize);
         Assert.Equal(2, options.TitleMaxLines);
         Assert.Equal(4, options.DescriptionMaxLines);
-        Assert.False(options.Gradient);
+        Assert.True(options.Gradient);
+        Assert.Null(options.LogoBackground);
         Assert.False(options.ShowUrl);
         Assert.False(options.ShowLogo);
         Assert.Equal(0.25f, options.BackgroundOverlay);
@@ -339,7 +341,7 @@ public class SocialPluginTests
     }
 
     [Fact]
-    public async Task PageImageIsDrawnOnTheRight()
+    public async Task PageImageIsDrawnBehindTheText()
     {
         if (!FontsAvailable) return;
 
@@ -369,8 +371,11 @@ public class SocialPluginTests
             var social = Path.Combine(site.Config.AbsoluteSiteDir, "assets", "social");
             using var withImage = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(Path.Combine(social, "a.png"));
             using var without = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(Path.Combine(social, "b.png"));
-            Assert.Equal(Color.Red.ToPixel<SixLabors.ImageSharp.PixelFormats.Rgba32>(), withImage[1190, 315]);
-            Assert.NotEqual(Color.Red.ToPixel<SixLabors.ImageSharp.PixelFormats.Rgba32>(), without[1190, 315]);
+            // Darkened red on the left, where the overlay is lightest; plain background without an image.
+            var tinted = withImage[5, 315];
+            Assert.True(tinted.R > tinted.G + 40);
+            var plain = without[5, 315];
+            Assert.True(plain.R < 40);
         }
         finally
         {

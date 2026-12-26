@@ -53,17 +53,19 @@ public class SocialPluginTests
         Assert.Equal(SocialCardFormat.Png, options.Format);
         Assert.Equal(1200, options.Width);
         Assert.Equal(630, options.Height);
-        Assert.Equal(12, options.AccentWidth);
+        Assert.Equal(0, options.AccentWidth);
+        Assert.Equal(Color.ParseHex("111214"), options.BackgroundColor);
+        Assert.Equal(Color.White, options.LogoBackground);
         Assert.Equal(".png", options.Extension);
+        Assert.Equal("default", options.CardsLayout);
     }
 
     [Fact]
-    public void PaletteDrivesTheDefaultColors()
+    public void PaletteAccentDrivesTheAccentColor()
     {
         var palette = new PaletteConfig { Primary = "blue", Accent = "pink" };
         var options = SocialCardOptions.Parse(Options(), palette);
 
-        Assert.Equal(Color.ParseHex("2196f3"), options.BackgroundColor);
         Assert.Equal(Color.ParseHex("ff4081"), options.AccentColor);
     }
 
@@ -90,7 +92,7 @@ public class SocialPluginTests
     public void UnparseableColorKeepsTheDefault()
     {
         var options = SocialCardOptions.Parse(Layout(("background_color", "not-a-color")), palette: null);
-        Assert.Equal(Color.ParseHex("42464e"), options.BackgroundColor);
+        Assert.Equal(Color.ParseHex("111214"), options.BackgroundColor);
     }
 
     [Theory]
@@ -129,6 +131,36 @@ public class SocialPluginTests
         Assert.Equal(100, options.Quality);
         Assert.Equal(200, options.Width);
         Assert.Equal(0, options.AccentWidth);
+    }
+
+    [Fact]
+    public void LayoutDefaultsAndOverrides()
+    {
+        var defaults = SocialCardOptions.Parse(Options(), palette: null);
+        Assert.Equal(80, defaults.TitleFontSize);
+        Assert.Equal(44, defaults.TitleMinFontSize);
+        Assert.Equal(3, defaults.TitleMaxLines);
+        Assert.Equal(2, defaults.DescriptionMaxLines);
+        Assert.False(defaults.Gradient);
+        Assert.True(defaults.ShowUrl);
+        Assert.True(defaults.ShowLogo);
+        Assert.Equal(0.55f, defaults.BackgroundOverlay);
+        Assert.True(defaults.PageImage);
+
+        var options = SocialCardOptions.Parse(Layout(
+            ("title_font_size", 40L), ("title_min_font_size", 60L), ("title_max_lines", 2L),
+            ("description_max_lines", 4L), ("gradient", true), ("logo_background", "none"), ("show_url", false),
+            ("logo", false), ("background_overlay", 25L), ("page_image", false)), palette: null);
+        Assert.Equal(40, options.TitleFontSize);
+        Assert.Equal(40, options.TitleMinFontSize);
+        Assert.Equal(2, options.TitleMaxLines);
+        Assert.Equal(4, options.DescriptionMaxLines);
+        Assert.True(options.Gradient);
+        Assert.Null(options.LogoBackground);
+        Assert.False(options.ShowUrl);
+        Assert.False(options.ShowLogo);
+        Assert.Equal(0.25f, options.BackgroundOverlay);
+        Assert.False(options.PageImage);
     }
 
     [Fact]
@@ -271,6 +303,173 @@ public class SocialPluginTests
 
             // Every card must survive stale-file pruning.
             Assert.True(site.WrittenOutputs.ContainsKey(Path.GetFullPath(card)));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task LongTitleAndDescriptionRender()
+    {
+        if (!FontsAvailable) return;
+
+        var dir = TempDir();
+        try
+        {
+            var site = Site(new SiteConfig { ProjectRoot = dir, SiteName = "Docs", SiteUrl = "https://docs.example.com/sub/" });
+            site.Pages.Add(new Page
+            {
+                SourcePath = "",
+                RelativePath = "index.md",
+                Url = "",
+                Title = string.Join(' ', Enumerable.Repeat("Supercalifragilistic word", 30)),
+                FrontMatter = new Dictionary<string, object?> { ["description"] = new string('x', 500) },
+            });
+
+            var plugin = new SocialPlugin();
+            plugin.Configure(new FakeContext(Layout(("accent_width", 0L)), site.Config));
+            await plugin.OnBuildStartAsync(site, CancellationToken.None);
+            await plugin.OnBuildCompleteAsync(site, CancellationToken.None);
+
+            Assert.True(File.Exists(Path.Combine(site.Config.AbsoluteSiteDir, "assets", "social", "index.png")));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PageImageIsDrawnBehindTheText()
+    {
+        if (!FontsAvailable) return;
+
+        var dir = TempDir();
+        try
+        {
+            var site = Site(new SiteConfig { ProjectRoot = dir, SiteName = "Docs" });
+            Directory.CreateDirectory(Path.Combine(site.Config.AbsoluteDocsDir, "img"));
+            using (var photo = new Image<SixLabors.ImageSharp.PixelFormats.Rgba32>(800, 600, Color.Red))
+                photo.SaveAsPng(Path.Combine(site.Config.AbsoluteDocsDir, "img", "photo.png"));
+
+            site.Pages.Add(new Page
+            {
+                SourcePath = "",
+                RelativePath = "a.md",
+                Url = "a/",
+                Title = "A",
+                HtmlContent = "<p><img src=\"../img/photo.png\" alt=\"\"></p>",
+            });
+            site.Pages.Add(new Page { SourcePath = "", RelativePath = "b.md", Url = "b/", Title = "B" });
+
+            var plugin = new SocialPlugin();
+            plugin.Configure(new FakeContext(Options(), site.Config));
+            await plugin.OnBuildStartAsync(site, CancellationToken.None);
+            await plugin.OnBuildCompleteAsync(site, CancellationToken.None);
+
+            var social = Path.Combine(site.Config.AbsoluteSiteDir, "assets", "social");
+            using var withImage = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(Path.Combine(social, "a.png"));
+            using var without = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(Path.Combine(social, "b.png"));
+            // Darkened red on the left, where the overlay is lightest; plain background without an image.
+            var tinted = withImage[5, 315];
+            Assert.True(tinted.R > tinted.G + 40);
+            var plain = without[5, 315];
+            Assert.True(plain.R < 40);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void LayoutParseRejectsInvalidFiles()
+    {
+        Assert.Throws<FormatException>(() => SocialCardLayout.Parse("size: 1", "x"));
+        Assert.Throws<FormatException>(() => SocialCardLayout.Parse("layers:\n  - type: circle", "x"));
+        Assert.Throws<FormatException>(() => SocialCardLayout.Parse("layers: [", "x"));
+        Assert.Equal(2, SocialCardLayout.Parse("{\"layers\": [{\"type\": \"rect\"}, {\"type\": \"text\"}]}", "x").Layers.Count);
+    }
+
+    [Fact]
+    public void BuiltInLayoutLoads()
+    {
+        var layout = SocialCardLayout.BuiltIn();
+        Assert.Contains(layout.Layers, l => l.GetValueOrDefault("id") as string == "title");
+    }
+
+    [Fact]
+    public async Task CustomDirLayoutOverridesTheBuiltIn()
+    {
+        if (!FontsAvailable) return;
+
+        var dir = TempDir();
+        try
+        {
+            var layouts = Path.Combine(dir, "overrides", "partials", "social");
+            Directory.CreateDirectory(layouts);
+            File.WriteAllText(Path.Combine(layouts, "default.yml"), """
+                layers:
+                  - type: rect
+                    color: "#ff0000"
+                  - type: rect
+                    when: title == "B"
+                    x: width / 2
+                    color: accent
+                  - type: text
+                    content: "{{ title | string.upcase }} {{ page.category }}"
+                    x: left
+                    y: missing_variable
+                """);
+
+            var config = new SiteConfig { ProjectRoot = dir, SiteName = "Docs" };
+            config.Theme.CustomDir = "overrides";
+            var site = Site(config);
+            site.Pages.Add(new Page { SourcePath = "", RelativePath = "a.md", Url = "a/", Title = "A" });
+            site.Pages.Add(new Page { SourcePath = "", RelativePath = "b.md", Url = "b/", Title = "B" });
+
+            var plugin = new SocialPlugin();
+            plugin.Configure(new FakeContext(Layout(("accent_color", "#00ff00")), site.Config));
+            await plugin.OnBuildStartAsync(site, CancellationToken.None);
+            await plugin.OnBuildCompleteAsync(site, CancellationToken.None);
+
+            var social = Path.Combine(site.Config.AbsoluteSiteDir, "assets", "social");
+            using var a = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(Path.Combine(social, "a.png"));
+            using var b = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(Path.Combine(social, "b.png"));
+            var red = Color.ParseHex("ff0000").ToPixel<SixLabors.ImageSharp.PixelFormats.Rgba32>();
+            var green = Color.ParseHex("00ff00").ToPixel<SixLabors.ImageSharp.PixelFormats.Rgba32>();
+            Assert.Equal(red, a[1100, 600]);
+            Assert.Equal(red, b[100, 600]);
+            Assert.Equal(green, b[1100, 600]);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CardsLayoutAcceptsAJsonFilePath()
+    {
+        if (!FontsAvailable) return;
+
+        var dir = TempDir();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "card.json"), """{ "layers": [ { "type": "rect", "color": "#0000ff" } ] }""");
+            var site = Site(new SiteConfig { ProjectRoot = dir, SiteName = "Docs" });
+            site.Pages.Add(new Page { SourcePath = "", RelativePath = "index.md", Url = "", Title = "Home" });
+
+            var plugin = new SocialPlugin();
+            plugin.Configure(new FakeContext(Options(("cards_layout", "card.json")), site.Config));
+            await plugin.OnBuildStartAsync(site, CancellationToken.None);
+            await plugin.OnBuildCompleteAsync(site, CancellationToken.None);
+
+            using var card = Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(
+                Path.Combine(site.Config.AbsoluteSiteDir, "assets", "social", "index.png"));
+            Assert.Equal(Color.ParseHex("0000ff").ToPixel<SixLabors.ImageSharp.PixelFormats.Rgba32>(), card[600, 315]);
         }
         finally
         {

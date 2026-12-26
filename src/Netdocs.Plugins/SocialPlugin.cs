@@ -8,6 +8,7 @@ using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
+using RectangularPolygon = SixLabors.ImageSharp.Drawing.RectangularPolygon;
 
 namespace Netdocs.Plugins;
 
@@ -16,11 +17,14 @@ namespace Netdocs.Plugins;
 /// format and output directory are configurable through <see cref="SocialCardOptions"/>; with no
 /// options at all the card is drawn from the theme palette.
 /// </summary>
-public sealed class SocialPlugin : IPlugin, IBuildHook
+public sealed partial class SocialPlugin : IPlugin, IBuildHook
 {
     private ILogger _log = null!;
     private SocialCardOptions _options = new();
     private string _projectRoot = "";
+    private string _docsDir = "";
+    private string? _themeLogo;
+    private string? _siteUrl;
     private CardFonts? _fonts;
 
     public string Name => "social";
@@ -29,6 +33,9 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
     {
         _log = ctx.Logger;
         _projectRoot = ctx.Config.ProjectRoot;
+        _docsDir = ctx.Config.AbsoluteDocsDir;
+        _themeLogo = ctx.Config.Theme.Logo;
+        _siteUrl = ctx.Config.SiteUrl;
         var palette = ctx.Config.Theme.Palette.Count > 0 ? ctx.Config.Theme.Palette[0] : null;
         _options = SocialCardOptions.Parse(ctx.PluginOptions, palette);
     }
@@ -63,8 +70,10 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
         var fonts = _fonts;
         if (fonts is null) return;
 
+        var layout = LoadLayout(site.Config);
+        var renderer = new SocialCardRenderer(_options, fonts.Value.Family, _log, _projectRoot);
         using var background = LoadImage(_options.BackgroundImage, "background_image");
-        using var logo = LoadImage(_options.Logo, "logo");
+        using var logo = _options.ShowLogo ? LoadImage(_options.Logo, "logo") ?? LoadThemeLogo() : null;
 
         var count = 0;
         Parallel.ForEach(site.Pages, new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Environment.ProcessorCount }, page =>
@@ -79,7 +88,9 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
 
             var (title, description) = CardText(site, page);
-            using var image = RenderCard(title, site.Config.SiteName, description, fonts.Value, background, logo);
+            using var pageImage = _options.PageImage ? LoadPageImage(site, page) : null;
+            using var image = renderer.Render(layout, new SocialCardData(
+                title, description, site.Config.SiteName, _siteUrl, page.FrontMatter, pageImage, background, logo));
             Save(image, dest);
             Interlocked.Increment(ref count);
         });
@@ -111,69 +122,6 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
             ?? "";
 
         return (title, description);
-    }
-
-    private Image<Rgba32> RenderCard(string title, string siteName, string description,
-        CardFonts fonts, Image? background, Image? logo)
-    {
-        var image = new Image<Rgba32>(_options.Width, _options.Height);
-        var pad = _options.Padding;
-        var textWidth = _options.Width - pad * 2;
-
-        image.Mutate(ctx =>
-        {
-            ctx.Fill(_options.BackgroundColor);
-
-            if (background is not null)
-            {
-                using var scaled = background.Clone(c => c.Resize(new ResizeOptions
-                {
-                    Size = new Size(_options.Width, _options.Height),
-                    Mode = ResizeMode.Crop,
-                }));
-                ctx.DrawImage(scaled, 1f);
-            }
-
-            if (_options.AccentWidth > 0)
-                ctx.Fill(_options.AccentColor,
-                    new SixLabors.ImageSharp.Drawing.RectangularPolygon(0, 0, _options.AccentWidth, _options.Height));
-
-            if (logo is not null)
-            {
-                using var scaled = logo.Clone(c => c.Resize(new ResizeOptions
-                {
-                    Size = new Size(_options.LogoSize, _options.LogoSize),
-                    Mode = ResizeMode.Max,
-                }));
-                ctx.DrawImage(scaled, new Point(_options.Width - pad - scaled.Width, pad), 1f);
-            }
-
-            // Site name (top).
-            ctx.DrawText(siteName.ToUpperInvariant(), fonts.SiteName, _options.DescriptionColor, new PointF(pad, pad));
-
-            // Title (wrapped), below the site name.
-            var titleOptions = new RichTextOptions(fonts.Title)
-            {
-                Origin = new PointF(pad, _options.Height * 0.30f),
-                WrappingLength = textWidth,
-                LineSpacing = 1.1f,
-            };
-            ctx.DrawText(titleOptions, title, _options.TitleColor);
-
-            // Description (bottom area).
-            if (description.Length > 0)
-            {
-                var descOptions = new RichTextOptions(fonts.Description)
-                {
-                    Origin = new PointF(pad, _options.Height - pad - _options.DescriptionFontSize * 4),
-                    WrappingLength = textWidth,
-                    LineSpacing = 1.15f,
-                };
-                ctx.DrawText(descOptions, Truncate(description, _options.DescriptionLength), _options.DescriptionColor);
-            }
-        });
-
-        return image;
     }
 
     private void Save(Image image, string path)
@@ -210,20 +158,163 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
         }
     }
 
-    private static string Truncate(string s, int max) =>
-        s.Length <= max ? s : s[..max].TrimEnd() + "…";
+    /// <summary>
+    /// <c>cards_layout</c>: a file path (<c>.yml</c>, <c>.yaml</c>, <c>.json</c>, relative to the
+    /// project root) or a layout name looked up in <c>&lt;custom_dir&gt;/partials/social/</c>, then the
+    /// theme. Falls back to the built-in layout when the layout is missing or invalid.
+    /// </summary>
+    private SocialCardLayout LoadLayout(SiteConfig config)
+    {
+        var name = _options.CardsLayout;
+        var candidates = new List<string>();
+        if (name.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            candidates.Add(Path.IsPathRooted(name) ? name : Path.Combine(_projectRoot, name));
+        }
+        else
+        {
+            var dirs = new List<string>();
+            if (!string.IsNullOrEmpty(config.Theme.CustomDir))
+                dirs.Add(Path.Combine(_projectRoot, config.Theme.CustomDir, "partials", "social"));
+            dirs.Add(Path.Combine(ThemePaths.TemplatesDir, "partials", "social"));
+            foreach (var dir in dirs)
+                foreach (var ext in new[] { ".yml", ".yaml", ".json" })
+                    candidates.Add(Path.Combine(dir, name + ext));
+        }
 
-    private readonly record struct CardFonts(Font Title, Font Description, Font SiteName);
+        foreach (var path in candidates)
+        {
+            if (!File.Exists(path)) continue;
+            try
+            {
+                return SocialCardLayout.Parse(File.ReadAllText(path), Path.GetRelativePath(_projectRoot, path));
+            }
+            catch (FormatException ex)
+            {
+                _log.LogWarning("social: invalid layout ({Message}); using the built-in layout", ex.Message);
+                return SocialCardLayout.BuiltIn();
+            }
+        }
+
+        if (name != "default")
+            _log.LogWarning("social: cards_layout '{Layout}' not found; using the built-in layout", name);
+        return SocialCardLayout.BuiltIn();
+    }
+
+    /// <summary>The page's <c>cover</c> front matter, or else the first local image in its
+    /// content. Null when there is none or it cannot be read.</summary>
+    private Image? LoadPageImage(SiteContext site, Page page)
+    {
+        if (page.FrontMatter.GetValueOrDefault("cover") is string cover && cover.Trim().Length > 0)
+            return LoadImageFile(site, page, cover);
+
+        foreach (System.Text.RegularExpressions.Match match in ImgTag().Matches(page.HtmlContent))
+        {
+            // Skip images sized as icons or badges in the markup.
+            var size = ImgSize().Match(match.Value);
+            if (size.Success && int.TryParse(size.Groups[1].Value, out var px) && px < 200) continue;
+
+            if (LoadImageFile(site, page, System.Net.WebUtility.HtmlDecode(match.Groups[1].Value)) is { } found)
+                return found;
+        }
+        return null;
+    }
+
+    private Image? LoadImageFile(SiteContext site, Page page, string src)
+    {
+        src = src.Split('?', '#')[0].Trim();
+        if (src.Length == 0 || src.Contains("://") || src.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+            || src.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+            return null;
+        src = Uri.UnescapeDataString(src);
+
+        var docsDir = site.Config.AbsoluteDocsDir;
+        var siteDir = site.Config.AbsoluteSiteDir;
+        var candidates = new List<string>();
+        if (src.StartsWith('/'))
+        {
+            candidates.Add(Path.Combine(siteDir, src.TrimStart('/')));
+            candidates.Add(Path.Combine(docsDir, src.TrimStart('/')));
+        }
+        else
+        {
+            // Relative to the page URL (rendered HTML), then to the source file (markdown).
+            var fromUrl = NormalizeRelative(page.Url.Contains('/') ? page.Url[..(page.Url.LastIndexOf('/') + 1)] + src : src);
+            if (fromUrl is not null)
+            {
+                candidates.Add(Path.Combine(siteDir, fromUrl));
+                candidates.Add(Path.Combine(docsDir, fromUrl));
+            }
+            var sourceDir = Path.GetDirectoryName(page.RelativePath.Replace('\\', '/')) ?? "";
+            if (NormalizeRelative(Path.Combine(sourceDir, src).Replace('\\', '/')) is { } fromSource)
+                candidates.Add(Path.Combine(docsDir, fromSource));
+        }
+
+        foreach (var candidate in candidates)
+        {
+            if (!File.Exists(candidate)) continue;
+            try
+            {
+                // Skip icons and badges.
+                var info = Image.Identify(candidate);
+                if (info.Width < 300 || info.Height < 200) return null;
+                return Image.Load(candidate);
+            }
+            catch (Exception ex) when (ex is IOException or UnknownImageFormatException or InvalidImageContentException or NotSupportedException)
+            {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Collapses <c>.</c> and <c>..</c> segments; null when the path climbs above the root.</summary>
+    private static string? NormalizeRelative(string path)
+    {
+        var parts = new List<string>();
+        foreach (var part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".") continue;
+            if (part == "..")
+            {
+                if (parts.Count == 0) return null;
+                parts.RemoveAt(parts.Count - 1);
+            }
+            else parts.Add(part);
+        }
+        return string.Join(Path.DirectorySeparatorChar, parts);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("<img\\b[^>]*?\\bsrc\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex ImgTag();
+
+    [System.Text.RegularExpressions.GeneratedRegex("\\b(?:width|height)\\s*=\\s*[\"']?(\\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex ImgSize();
+
+    /// <summary>The theme logo (relative to the docs dir), when it is a raster image.</summary>
+    private Image? LoadThemeLogo()
+    {
+        if (_themeLogo is null || _themeLogo.Contains("://") || _themeLogo.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+            return null;
+        try
+        {
+            return Image.Load(Path.Combine(_docsDir, _themeLogo.TrimStart('/')));
+        }
+        catch (Exception ex) when (ex is IOException or UnknownImageFormatException or InvalidImageContentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private readonly record struct CardFonts(FontFamily Family);
 
     private CardFonts? LoadFonts()
     {
         var family = ResolveFontFamily();
         if (family is null) return null;
 
-        return new CardFonts(
-            family.Value.CreateFont(_options.TitleFontSize, FontStyle.Bold),
-            family.Value.CreateFont(_options.DescriptionFontSize, FontStyle.Regular),
-            family.Value.CreateFont(_options.SiteNameFontSize, FontStyle.Regular));
+        return new CardFonts(family.Value);
     }
 
     private FontFamily? ResolveFontFamily()
@@ -249,7 +340,7 @@ public sealed class SocialPlugin : IPlugin, IBuildHook
             _log.LogWarning("social: font_family '{Font}' is not installed; falling back", configured);
         }
 
-        foreach (var name in new[] { "Open Sans", "Roboto", "Segoe UI", "Arial", "Helvetica", "DejaVu Sans", "Liberation Sans", "Noto Sans" })
+        foreach (var name in new[] { "Inter", "Open Sans", "Roboto", "Segoe UI", "Arial", "Helvetica", "DejaVu Sans", "Liberation Sans", "Noto Sans" })
             if (SystemFonts.TryGet(name, out var family))
                 return family;
 

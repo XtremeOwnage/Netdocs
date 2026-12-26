@@ -1,0 +1,113 @@
+# Default social card layout.
+#
+# Override: copy to <custom_dir>/partials/social/default.yml, or save it under another name
+# and set the social plugin's cards_layout option to that name.
+#
+# Layers are drawn in order. Types:
+#   rect   x, y, width, height, color, opacity, radius, gradient {from, to, from_opacity, to_opacity, direction}
+#   image  source (page_image | background_image | logo | path), x, y, width, height or size,
+#          fit (cover | contain), circle (color behind the image), radius, opacity
+#   text   content (Scriban template), x, y, width, size, min_size, max_lines, max_height,
+#          line_height, weight (regular | bold), color, opacity, align, anchor (top | bottom)
+#
+# Numbers, colors and `when` accept Scriban expressions. Variables: width, height, padding,
+# left, accent_width, title_font_size, title_min_font_size, title_max_lines,
+# description_font_size, description_max_lines, site_name_font_size, logo_size,
+# background_overlay, background, background_dark, accent, title_color, description_color,
+# site_name_color, url_color, logo_background, title, description, site_name, site_url, url,
+# page (front matter), has_page_image, has_background_image, has_logo, has_description,
+# has_url, gradient. Functions: iif(cond, a, b), top(id), bottom(id), right(id), drawn(id).
+
+layers:
+  - type: rect
+    color: background
+
+  - type: rect
+    when: gradient
+    gradient: { from: background, to: background_dark, direction: diagonal }
+
+  - type: image
+    source: page_image
+    when: has_page_image
+
+  - type: image
+    source: background_image
+    when: has_background_image && !has_page_image
+
+  - type: rect
+    when: has_page_image || has_background_image
+    color: background
+    opacity: background_overlay
+
+  - type: rect
+    when: has_page_image
+    gradient: { from: background, from_opacity: 0.2, to: background, to_opacity: 1 }
+
+  - type: rect
+    when: accent_width > 0
+    width: accent_width
+    color: accent
+
+  - id: logo
+    type: image
+    when: has_logo
+    source: logo
+    x: left
+    y: padding
+    size: logo_size
+    circle: logo_background
+
+  - id: site_name
+    type: text
+    content: "{{ site_name }}"
+    x: iif(has_logo, left + logo_size + site_name_font_size * 0.6, left)
+    y: padding + iif(has_logo, (logo_size - site_name_font_size * 1.2) / 2, 0)
+    width: width - padding - iif(has_logo, left + logo_size + site_name_font_size * 0.6, left)
+    size: site_name_font_size
+    weight: bold
+    color: site_name_color
+
+  - id: rule
+    type: rect
+    when: accent_width == 0
+    x: left
+    y: padding + logo_size + height * 0.12
+    width: width * 0.083
+    height: 6
+    color: accent
+
+  - id: title
+    type: text
+    content: "{{ title }}"
+    x: left
+    y: padding + logo_size + height * 0.175
+    width: (width - left - padding) * iif(has_page_image, 0.78, 1)
+    max_height: height - padding - 70 - (padding + logo_size + height * 0.175) - iif(has_description, description_font_size * 1.5 * description_max_lines + 14, 0)
+    size: title_font_size
+    min_size: title_min_font_size
+    max_lines: title_max_lines
+    line_height: 1.05
+    weight: bold
+    color: title_color
+
+  - id: description
+    type: text
+    when: has_description
+    content: "{{ description }}"
+    x: left
+    y: bottom("title") + description_font_size * 0.5
+    width: (width - left - padding) * iif(has_page_image, 0.78, 1)
+    size: description_font_size
+    max_lines: description_max_lines
+    line_height: 1.25
+    color: description_color
+
+  - id: url
+    type: text
+    when: has_url
+    content: "{{ url }}"
+    x: left
+    y: height - padding
+    anchor: bottom
+    size: site_name_font_size * 0.9
+    color: url_color

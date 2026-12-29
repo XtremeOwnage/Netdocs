@@ -117,4 +117,34 @@ public class PageStylesheetsTests : IDisposable
         Assert.DoesNotContain("landing.css", home);
         Assert.DoesNotContain("setup.css", home);
     }
+    [Theory]
+    [InlineData("about.md", "about.css", "about/index.html")]
+    [InlineData("guide/setup.md", "guide/setup.css", "guide/setup/index.html")]
+    [InlineData("index.md", "index.css", "index.html")]
+    [InlineData("guide/index.md", "guide/index.css", "guide/index.html")]
+    public async Task PageNamedStylesheetLoadsOnItsPageOnly(string md, string css, string output)
+    {
+        foreach (var page in new[] { "index.md", "about.md", "guide/index.md", "guide/setup.md" })
+            File.WriteAllText(Path.Combine(_docs, page), $"# {page}\n");
+        File.WriteAllText(Path.Combine(_docs, css), ".page-rule { color: red; }");
+
+        var config = new SiteConfig { ProjectRoot = _root, DocsDir = "docs", SiteDir = "site", SiteName = "Page CSS" };
+        await new BuildEngine(config, new BuildOptions { Clean = true }, new PluginRegistry(), NullLoggerFactory.Instance).BuildAsync();
+
+        var siteDir = Path.Combine(_root, "site");
+        var htmlPath = Path.Combine(siteDir, output);
+        var html = File.ReadAllText(htmlPath);
+
+        // The page has a <link> to the stylesheet, and the href resolves to the copied file.
+        var href = System.Text.RegularExpressions.Regex.Matches(html, "<link rel=\"stylesheet\" href=\"([^\"]+)\"")
+            .Select(m => m.Groups[1].Value)
+            .Single(h => h.Split('?')[0].EndsWith(css, StringComparison.Ordinal));
+        var resolved = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(htmlPath)!, href.Split('?')[0]));
+        Assert.Equal(Path.GetFullPath(Path.Combine(siteDir, css)), resolved);
+        Assert.Contains(".page-rule", File.ReadAllText(resolved));
+
+        // No other page links it.
+        foreach (var other in new[] { "index.html", "about/index.html", "guide/index.html", "guide/setup/index.html" }.Where(o => o != output))
+            Assert.DoesNotContain(css, File.ReadAllText(Path.Combine(siteDir, other)));
+    }
 }

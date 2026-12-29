@@ -15,7 +15,7 @@ Usage:
   netdocs serve [options]     Serve with live reload
   netdocs watch [options]     Publish daemon: poll a git remote and rebuild on push
   netdocs mcp [options]       MCP server on stdin/stdout for AI clients
-  netdocs mcp init [--force]  Write .mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md for AI clients
+  netdocs mcp init [--force]  Write .mcp.json, .cursor/mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md for AI clients
   netdocs new [path]           Scaffold an annotated appsettings.json
   netdocs import [mkdocs.yml]  Convert an mkdocs.yml to appsettings.json
   netdocs export <file.md>     Render one page to PDF/PNG/WebP (see 'netdocs export --help')
@@ -41,7 +41,7 @@ Usage:
 Writes a ready-to-edit `appsettings.json` with every common setting, sane defaults, and inline
 links back to this documentation. The file is JSONC — `//` comments and trailing commas are kept
 and parsed at build time, so you can leave the guidance in place. It also writes the
-[AI client files](../cms/mcp.md#setup) (`.mcp.json`, `.vscode/mcp.json`, `AGENTS.md`, `CLAUDE.md`)
+[AI client files](../cms/mcp.md#setup) (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `AGENTS.md`, `CLAUDE.md`)
 next to it, keeping any that exist.
 
 ```bash

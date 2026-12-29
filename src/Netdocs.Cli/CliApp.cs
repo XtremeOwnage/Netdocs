@@ -411,7 +411,7 @@ public static class CliApp
               netdocs serve [options]     Serve with live reload and the local CMS (/__cms/)
               netdocs watch [options]     Publish daemon: poll a git remote and rebuild on push
               netdocs mcp [options]       MCP server on stdin/stdout for AI clients
-              netdocs mcp init [--force]  Write .mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md for AI clients
+              netdocs mcp init [--force]  Write .mcp.json, .cursor/mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md for AI clients
               netdocs new [path]           Scaffold an annotated appsettings.json and AI client files
               netdocs import [mkdocs.yml]  Convert an mkdocs.yml to appsettings.json
               netdocs export <file.md>     Render one page to PDF/PNG/WebP (see 'netdocs export --help')
@@ -420,7 +420,7 @@ public static class CliApp
             New / import options:
                   --out <path>      Output appsettings.json path (import; default next to mkdocs.yml)
                   --force           Overwrite an existing appsettings.json
-                  --no-agent-files  new: skip .mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md
+                  --no-agent-files  new: skip .mcp.json, .cursor/mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md
 
             Options:
               -f, --config <path>   Path to appsettings.json (default ./appsettings.json)

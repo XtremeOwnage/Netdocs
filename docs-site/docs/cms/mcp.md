@@ -28,7 +28,8 @@ It writes the files AI clients read on their own:
 
 | File | Read by | Contents |
 |---|---|---|
-| `.mcp.json` | Claude Code, Cursor and other `mcpServers` clients | Registers `netdocs mcp` for the site. |
+| `.mcp.json` | Claude Code and other clients that read a project `.mcp.json` | Registers `netdocs mcp` for the site. |
+| `.cursor/mcp.json` | Cursor | The same, in Cursor's project location. |
 | `.vscode/mcp.json` | VS Code | The same, in VS Code's format. |
 | `AGENTS.md` | Codex, Copilot, Cursor and other agents | Says the folder is a Netdocs site, to use the MCP tools and built-in blocks instead of raw HTML, and how to preview and check. |
 | `CLAUDE.md` | Claude Code | `@AGENTS.md`, which loads `AGENTS.md`. |
@@ -55,7 +56,7 @@ To register the server by hand:
 
 === "JSON config"
 
-    Clients that read an `mcpServers` file (Claude Desktop, `.mcp.json`, Cursor):
+    Clients that read an `mcpServers` file (Claude Desktop, `.mcp.json`, `.cursor/mcp.json`):
 
     ```json
     {

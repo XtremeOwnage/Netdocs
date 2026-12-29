@@ -8,7 +8,7 @@ public sealed record AgentFileResult(string Path, string Action);
 
 /// <summary>
 /// Writes the files AI clients read to find the Netdocs MCP server and site conventions:
-/// <c>.mcp.json</c>, <c>.vscode/mcp.json</c>, <c>AGENTS.md</c> and <c>CLAUDE.md</c>.
+/// <c>.mcp.json</c>, <c>.cursor/mcp.json</c>, <c>.vscode/mcp.json</c>, <c>AGENTS.md</c> and <c>CLAUDE.md</c>.
 /// Existing files are kept: the server entry is added to a JSON file that lacks it, and the
 /// Netdocs section is appended to markdown files that lack it.
 /// </summary>
@@ -29,6 +29,11 @@ public static class AgentFiles
             {
                 ["command"] = "netdocs",
                 ["args"] = new JsonArray("mcp", "--config", configFileName),
+            }, force),
+            WriteServer(Path.Combine(projectRoot, ".cursor", "mcp.json"), "mcpServers", new JsonObject
+            {
+                ["command"] = "netdocs",
+                ["args"] = new JsonArray("mcp", "--config", "${workspaceFolder}/" + configFileName),
             }, force),
             WriteServer(Path.Combine(projectRoot, ".vscode", "mcp.json"), "servers", new JsonObject
             {
@@ -86,7 +91,7 @@ public static class AgentFiles
         This folder is a [Netdocs](https://github.com/XtremeOwnage/Netdocs) documentation site. Config: `{configFileName}`.
         Pages are markdown under the folder set by `docsDir` (default `docs/`).
 
-        - Use the `netdocs` MCP server (`netdocs mcp`) when it is available. It is registered in `.mcp.json` and `.vscode/mcp.json`.
+        - Use the `netdocs` MCP server (`netdocs mcp`) when it is available. It is registered in `.mcp.json`, `.cursor/mcp.json` and `.vscode/mcp.json`.
         - Before writing markup, call `list_blocks` and `read_docs`. Use the built-in syntax (admonitions, content tabs, grids, cards, icon shortcodes, plugin blocks) instead of raw HTML.
         - Use `search_icons` for icon shortcodes such as `:material-rocket-launch:`.
         - Rename or move pages with `move_page` so links and the nav are updated.

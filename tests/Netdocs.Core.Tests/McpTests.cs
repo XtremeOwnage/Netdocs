@@ -243,6 +243,7 @@ public sealed partial class McpTests : IDisposable
         var mcp = JsonNode.Parse(File.ReadAllText(Path.Combine(_root, ".mcp.json")))!;
         Assert.Equal("mcp", mcp["mcpServers"]!["netdocs"]!["args"]![0]!.GetValue<string>());
         Assert.Contains("${workspaceFolder}/appsettings.json", File.ReadAllText(Path.Combine(_root, ".vscode", "mcp.json")));
+        Assert.NotNull(JsonNode.Parse(File.ReadAllText(Path.Combine(_root, ".cursor", "mcp.json")))!["mcpServers"]!["netdocs"]);
         Assert.Contains("list_blocks", File.ReadAllText(Path.Combine(_root, "AGENTS.md")));
         Assert.Equal("@AGENTS.md\n", File.ReadAllText(Path.Combine(_root, "CLAUDE.md")));
 

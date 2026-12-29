@@ -1,0 +1,240 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Netdocs.Abstractions;
+using Netdocs.Core.Cms;
+using Netdocs.Core.Configuration;
+using Netdocs.Core.Mcp;
+using Netdocs.Core.Plugins;
+using Netdocs.Plugins;
+using Xunit;
+
+namespace Netdocs.Core.Tests;
+
+public sealed partial class McpTests : IDisposable
+{
+    private readonly string _root;
+    private readonly string _configPath;
+
+    public McpTests()
+    {
+        _root = Path.Combine(Path.GetTempPath(), "ndmcp-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(_root, "docs", "guide"));
+        _configPath = Path.Combine(_root, "appsettings.json");
+        File.WriteAllText(_configPath, """
+            {
+              "Netdocs": {
+                "siteName": "Test site",
+                "theme": { "name": "material", "features": ["navigation.tabs", "search.suggest"] },
+                "nav": [ { "path": "index.md" }, { "title": "Guide", "children": [ { "path": "guide/setup.md" } ] } ]
+              }
+            }
+            """);
+        File.WriteAllText(Path.Combine(_root, "docs", "index.md"), "---\ntitle: Home\n---\n\n# Home\n\nSee [setup](guide/setup.md).\n");
+        File.WriteAllText(Path.Combine(_root, "docs", "guide", "setup.md"), "# Setup\n\nBack [home](../index.md).\n");
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
+    }
+
+    private static PluginRegistry Registry() => new PluginRegistry().Register<SearchPlugin>("search").Register<TagsPlugin>("tags");
+
+    private McpServer Server(bool readOnly = false, bool ownsBuilds = true)
+    {
+        var config = JsonConfigLoader.Load(_configPath);
+        var options = new BuildOptions { IsServe = true, IncludeDrafts = true };
+        var site = new CmsSite(_configPath, config, options, Registry(), NullLoggerFactory.Instance);
+        var builder = new ScratchBuilder(_configPath, options, Registry, NullLoggerFactory.Instance, useRenderCache: false);
+        return new McpServer(new NetdocsMcpTools(site, builder, readOnly, ownsBuilds), NullLoggerFactory.Instance);
+    }
+
+    private static async Task<JsonObject> Send(McpServer server, string method, JsonObject? parameters = null, int id = 1)
+    {
+        var request = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = method };
+        if (parameters is not null) request["params"] = parameters;
+        return (JsonObject)(await server.HandleAsync(request.ToJsonString()))!;
+    }
+
+    private static async Task<(JsonNode? Value, string Text, bool IsError)> Call(McpServer server, string tool, JsonObject? args = null)
+    {
+        var response = await Send(server, "tools/call", new JsonObject { ["name"] = tool, ["arguments"] = args ?? [] });
+        var result = response["result"]!;
+        var text = result["content"]![0]!["text"]!.GetValue<string>();
+        var isError = result["isError"]!.GetValue<bool>();
+        JsonNode? value = null;
+        if (!isError) try { value = JsonNode.Parse(text); } catch (System.Text.Json.JsonException) { }
+        return (value, text, isError);
+    }
+
+    [Fact]
+    public async Task Initialize_echoes_a_supported_version_and_falls_back_to_the_latest()
+    {
+        var server = Server();
+        var known = await Send(server, "initialize", new JsonObject { ["protocolVersion"] = "2025-06-18" });
+        Assert.Equal("2025-06-18", known["result"]!["protocolVersion"]!.GetValue<string>());
+        Assert.Equal("netdocs", known["result"]!["serverInfo"]!["name"]!.GetValue<string>());
+        Assert.NotNull(known["result"]!["capabilities"]!["tools"]);
+
+        var unknown = await Send(server, "initialize", new JsonObject { ["protocolVersion"] = "1999-01-01" });
+        Assert.Equal(McpServer.SupportedVersions[0], unknown["result"]!["protocolVersion"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Notifications_get_no_reply_and_errors_use_jsonrpc_codes()
+    {
+        var server = Server();
+        Assert.Null(await server.HandleAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""));
+        Assert.Equal(-32601, (await Send(server, "nope"))["error"]!["code"]!.GetValue<int>());
+        Assert.Equal(-32700, (await server.HandleAsync("{not json"))!["error"]!["code"]!.GetValue<int>());
+        var unknownTool = await Send(server, "tools/call", new JsonObject { ["name"] = "missing" });
+        Assert.Equal(-32602, unknownTool["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Batches_return_one_reply_per_request()
+    {
+        var reply = await Server().HandleAsync("""
+            [{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":2,"method":"ping"}]
+            """);
+        Assert.Equal(2, Assert.IsType<JsonArray>(reply).Count);
+    }
+
+    [Fact]
+    public async Task Read_only_mode_lists_no_write_tools()
+    {
+        var all = (await Send(Server(), "tools/list"))["result"]!["tools"]!.AsArray();
+        var readOnly = (await Send(Server(readOnly: true), "tools/list"))["result"]!["tools"]!.AsArray();
+        Assert.Contains(all, t => t!["name"]!.GetValue<string>() == "update_page");
+        Assert.DoesNotContain(readOnly, t => t!["name"]!.GetValue<string>() == "update_page");
+        Assert.All(readOnly, t => Assert.True(t!["annotations"]!["readOnlyHint"]!.GetValue<bool>()));
+        Assert.All(all, t => Assert.Equal("object", t!["inputSchema"]!["type"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task Stdio_transport_reads_and_writes_one_message_per_line()
+    {
+        var input = new StringReader("""
+            {"jsonrpc":"2.0","id":1,"method":"ping"}
+
+            {"jsonrpc":"2.0","method":"notifications/initialized"}
+            {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+            """);
+        var output = new StringWriter();
+        await McpStdio.RunAsync(Server(), input, output);
+        var lines = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, lines.Length);
+        Assert.Equal(2, JsonNode.Parse(lines[1])!["id"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Pages_are_read_by_path_or_url_and_saves_check_the_hash()
+    {
+        var server = Server();
+        var (page, _, _) = await Call(server, "read_page", new JsonObject { ["url"] = "guide/setup/" });
+        Assert.Equal("guide/setup.md", page!["path"]!.GetValue<string>());
+        var hash = page["hash"]!.GetValue<string>();
+
+        var stale = await Call(server, "update_page", new JsonObject { ["path"] = "guide/setup.md", ["hash"] = "0000", ["body"] = "x" });
+        Assert.True(stale.IsError);
+
+        var saved = await Call(server, "update_page", new JsonObject { ["path"] = "guide/setup.md", ["hash"] = hash, ["body"] = "# Setup\n\nChanged.\n" });
+        Assert.False(saved.IsError, saved.Text);
+        Assert.Contains("Changed.", File.ReadAllText(Path.Combine(_root, "docs", "guide", "setup.md")));
+
+        var missingArgs = await Call(server, "update_page", new JsonObject { ["path"] = "guide/setup.md" });
+        Assert.True(missingArgs.IsError);
+    }
+
+    [Fact]
+    public async Task Render_reports_links_to_missing_files()
+    {
+        var (result, text, isError) = await Call(Server(), "render_page", new JsonObject
+        {
+            ["path"] = "guide/new.md",
+            ["body"] = "!!! note\n\n    Hi\n\n[ok](setup.md) [gone](missing.md) ![img](../img/none.png)\n",
+            ["front_matter"] = new JsonObject(),
+        });
+        Assert.False(isError, text);
+        Assert.Contains("admonition note", result!["html"]!.GetValue<string>());
+        var broken = result["brokenLinks"]!.AsArray().Select(b => b!["target"]!.GetValue<string>()).ToList();
+        Assert.Equal(["missing.md", "../img/none.png"], broken);
+    }
+
+    [Fact]
+    public async Task Move_page_updates_links_and_nav()
+    {
+        var server = Server();
+        var (moved, text, isError) = await Call(server, "move_page", new JsonObject { ["from"] = "guide/setup.md", ["to"] = "start/install.md" });
+        Assert.False(isError, text);
+        Assert.Equal(1, moved!["updatedPages"]!.GetValue<int>());
+        Assert.Contains("(start/install.md)", File.ReadAllText(Path.Combine(_root, "docs", "index.md")));
+        Assert.Contains("start/install.md", File.ReadAllText(_configPath));
+    }
+
+    [Fact]
+    public async Task Update_settings_changes_only_the_given_keys()
+    {
+        var (_, text, isError) = await Call(Server(), "update_settings", new JsonObject
+        {
+            ["settings"] = new JsonObject { ["siteName"] = "Renamed", ["theme"] = new JsonObject { ["logo"] = "img/logo.png" } },
+        });
+        Assert.False(isError, text);
+        var config = JsonConfigLoader.Load(_configPath);
+        Assert.Equal("Renamed", config.SiteName);
+        Assert.Contains("navigation.tabs", File.ReadAllText(_configPath));
+        Assert.Contains("img/logo.png", File.ReadAllText(_configPath));
+
+        var bad = await Call(Server(), "update_settings", new JsonObject { ["settings"] = new JsonObject { ["nope"] = 1 } });
+        Assert.True(bad.IsError);
+    }
+
+    [Fact]
+    public async Task Check_site_reports_broken_links_without_touching_the_output_folder()
+    {
+        File.AppendAllText(Path.Combine(_root, "docs", "index.md"), "\n[broken](nowhere.md)\n");
+        var (result, text, isError) = await Call(Server(), "check_site");
+        Assert.False(isError, text);
+        Assert.False(result!["ok"]!.GetValue<bool>());
+        Assert.Contains(result["warnings"]!.AsArray(), w => w!.GetValue<string>().Contains("nowhere.md"));
+        Assert.False(Directory.Exists(Path.Combine(_root, "site")));
+    }
+
+    [Fact]
+    public async Task Capability_tools_return_blocks_docs_and_icons()
+    {
+        var server = Server();
+        var blocks = (await Call(server, "list_blocks")).Value!;
+        Assert.Contains(blocks["blocks"]!.AsArray(), b => b!["id"]!.GetValue<string>() == "tabs");
+
+        var topics = (await Call(server, "read_docs")).Value!["topics"]!.AsArray();
+        Assert.Contains(topics, t => t!["topic"]!.GetValue<string>() == "reference/markdown-extensions");
+        var doc = await Call(server, "read_docs", new JsonObject { ["topic"] = "reference/markdown-extensions" });
+        Assert.Contains("# Markdown extensions", doc.Text);
+        Assert.True((await Call(server, "read_docs", new JsonObject { ["topic"] = "nope" })).IsError);
+
+        var icons = (await Call(server, "search_icons", new JsonObject { ["query"] = "rocket", ["limit"] = 2 })).Value!.AsArray();
+        Assert.Equal(2, icons.Count);
+        Assert.StartsWith(":", icons[0]!["shortcode"]!.GetValue<string>());
+
+        var plugins = (await Call(server, "list_plugins")).Value!;
+        Assert.Contains(plugins["available"]!.AsArray(), p => p!["name"]!.GetValue<string>() == "tags" && p["docs"]!.GetValue<string>() == "plugins/tags");
+    }
+
+    [Fact]
+    public void Block_catalog_matches_the_editor_insert_templates()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, "Netdocs.slnx"))) dir = Path.GetDirectoryName(dir);
+        Assert.NotNull(dir);
+        var ts = File.ReadAllText(Path.Combine(dir, "src", "Netdocs.Cms.Ui", "src", "shared", "markdown.ts"));
+        var start = ts.IndexOf("export const insertTemplates", StringComparison.Ordinal);
+        var end = ts.IndexOf("];", start, StringComparison.Ordinal);
+        var ids = TemplateId().Matches(ts[start..end]).Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(ids, BlockCatalog.Blocks.Select(b => b.Id).ToList());
+    }
+
+    [GeneratedRegex(@"\{ id: '([^']+)'")]
+    private static partial Regex TemplateId();
+}

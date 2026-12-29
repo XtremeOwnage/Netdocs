@@ -6,10 +6,13 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Netdocs.Abstractions;
 using Netdocs.Cli.Cms;
 using Netdocs.Core;
+using Netdocs.Core.Cms;
 using Netdocs.Core.Configuration;
+using Netdocs.Core.Mcp;
 using Netdocs.Core.Plugins;
 
 namespace Netdocs.Cli;
@@ -24,17 +27,28 @@ public sealed class DevServer(
     PluginRegistry registry,
     ILoggerFactory loggerFactory,
     int port,
-    bool cms = false)
+    bool cms = false,
+    bool mcp = false,
+    Func<PluginRegistry>? registryFactory = null)
 {
     private readonly List<WebSocket> _clients = [];
     private readonly Lock _clientsLock = new();
     private readonly ILogger _log = loggerFactory.CreateLogger("serve");
-    private readonly CmsServer? _cms = cms ? new CmsServer(configPath, config, options, registry, loggerFactory) : null;
+    private readonly CmsSite? _site = cms || mcp ? new CmsSite(configPath, config, options, registry, loggerFactory) : null;
+    private CmsServer? _cms;
+    private McpHttpEndpoint? _mcp;
     private readonly SemaphoreSlim _buildLock = new(1, 1);
     private CancellationToken _stopping;
 
     public async Task RunAsync()
     {
+        if (cms) _cms = new CmsServer(_site!, loggerFactory);
+        if (mcp)
+        {
+            // The dev server owns the real build; check_site builds into a temp folder without the render cache.
+            var scratch = new ScratchBuilder(configPath, options, registryFactory ?? (() => registry), NullLoggerFactory.Instance, useRenderCache: false);
+            _mcp = new McpHttpEndpoint(new McpServer(new NetdocsMcpTools(_site!, scratch, readOnly: false, ownsBuilds: false), loggerFactory), loggerFactory);
+        }
         await RebuildAsync();
 
         var listenPort = FindFreePort(port);
@@ -53,11 +67,14 @@ public sealed class DevServer(
         app.Map("/__livereload", HandleWebSocket);
         app.Use(ServeContent);
         _cms?.Map(app);
+        _mcp?.Map(app);
 
         using var watcher = CreateWatcher();
         _log.LogInformation("Serving {Site} at http://localhost:{Port} (Ctrl+C to stop)", config.SiteName, listenPort);
         if (_cms is not null)
             _log.LogInformation("CMS at http://localhost:{Port}{Path}/ (turn off with --no-cms)", listenPort, CmsServer.BasePath);
+        if (_mcp is not null)
+            _log.LogInformation("MCP server at http://localhost:{Port}{Path}", listenPort, McpHttpEndpoint.Path);
         await app.RunAsync();
     }
 
@@ -80,7 +97,8 @@ public sealed class DevServer(
     private async Task ServeContent(HttpContext context, RequestDelegate next)
     {
         var path = context.Request.Path.Value ?? "/";
-        if (path.StartsWith("/__livereload", StringComparison.Ordinal) || path.StartsWith(CmsServer.BasePath, StringComparison.Ordinal))
+        if (path.StartsWith("/__livereload", StringComparison.Ordinal) || path.StartsWith(CmsServer.BasePath, StringComparison.Ordinal)
+            || path.StartsWith(McpHttpEndpoint.Path, StringComparison.Ordinal))
         {
             await next(context);
             return;
@@ -198,7 +216,7 @@ public sealed class DevServer(
             var freshConfig = JsonConfigLoader.Load(configPath);
             var engine = new BuildEngine(freshConfig, options, registry, loggerFactory);
             var site = await engine.BuildAsync();
-            _cms?.OnBuilt(freshConfig, site);
+            _site?.OnBuilt(freshConfig, site);
         }
         catch (Exception ex)
         {

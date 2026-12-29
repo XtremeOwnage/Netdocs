@@ -26,100 +26,23 @@ public sealed class CmsServer
     public const string BasePath = "/__cms";
     public const string TokenHeader = "X-Netdocs-Cms";
 
-    private readonly string _configPath;
-    private readonly BuildOptions _options;
-    private readonly PluginRegistry _registry;
-    private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger _log;
-    private readonly Lock _lock = new();
+    private readonly CmsSite _site;
 
-    private CmsWorkspace _workspace;
-    private NavService _nav;
-    private ContentStore _content;
-    private TaxonomyService _taxonomy;
-    private MediaService _media;
-    private GitService _git;
-    private TemplateService _templates;
-    private PluginService _plugins;
-    private CmsRenderer? _renderer;
-    private Dictionary<string, string> _urlToPath = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<string, string> _pathToUrl = new(StringComparer.OrdinalIgnoreCase);
-
-    public CmsServer(string configPath, SiteConfig config, BuildOptions options, PluginRegistry registry, ILoggerFactory loggerFactory)
+    public CmsServer(CmsSite site, ILoggerFactory loggerFactory)
     {
-        _configPath = configPath;
-        _options = options;
-        _registry = registry;
-        _loggerFactory = loggerFactory;
+        _site = site;
         _log = loggerFactory.CreateLogger("cms");
         Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
-        _workspace = new CmsWorkspace(configPath, config);
-        _nav = new NavService(_workspace);
-        _content = new ContentStore(_workspace, _nav);
-        _taxonomy = new TaxonomyService(_workspace, _content);
-        _media = new MediaService(_workspace, _content);
-        _git = new GitService(_workspace);
-        _templates = new TemplateService(_workspace);
-        _plugins = new PluginService(_workspace);
     }
 
     /// <summary>Random per-run secret the admin app and in-page editor send with each API call.</summary>
     public string Token { get; }
 
-    /// <summary>Called by the dev server after every build, with the pages it produced.</summary>
-    public void OnBuilt(SiteConfig config, SiteContext? site)
-    {
-        lock (_lock)
-        {
-            if (!string.Equals(Path.GetFullPath(config.AbsoluteDocsDir), _workspace.DocsDir, CmsWorkspace.PathComparison))
-            {
-                _workspace = new CmsWorkspace(_configPath, config);
-                _nav = new NavService(_workspace);
-                _content = new ContentStore(_workspace, _nav);
-                _taxonomy = new TaxonomyService(_workspace, _content);
-                _media = new MediaService(_workspace, _content);
-                _git = new GitService(_workspace);
-                _templates = new TemplateService(_workspace);
-                _plugins = new PluginService(_workspace);
-            }
-            else
-            {
-                _workspace.Reload();
-            }
-
-            if (site is not null)
-            {
-                var pathToUrl = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                var urlToPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var page in site.Pages.Where(p => !p.IsGenerated && p.SourcePath.Length > 0))
-                {
-                    var full = Path.GetFullPath(page.SourcePath);
-                    if (!CmsWorkspace.IsUnder(full, _workspace.DocsDir)) continue;
-                    var rel = _workspace.ToDocsRelative(full);
-                    pathToUrl[page.RelativePath] = page.Url;
-                    pathToUrl[rel] = page.Url;
-                    urlToPath[page.Url.Trim('/')] = rel;
-                }
-                _pathToUrl = pathToUrl;
-                _urlToPath = urlToPath;
-                _content.Urls = pathToUrl;
-            }
-
-            try
-            {
-                _renderer = new CmsRenderer(config, _options, _registry, _loggerFactory) { LinkMap = _pathToUrl };
-            }
-            catch (Exception ex)
-            {
-                _log.LogWarning("The CMS preview renderer could not start: {Message}", ex.Message);
-            }
-        }
-    }
-
-    private CmsRenderer Renderer => _renderer ?? throw new CmsException("The site has not finished building yet.", 503);
+    private CmsRenderer Renderer => _site.Renderer;
 
     /// <summary>The docs-relative source of a built page URL (site-relative, e.g. <c>blog/post/</c>).</summary>
-    public string? SourceForUrl(string url) => _urlToPath.GetValueOrDefault(url.Trim('/'));
+    public string? SourceForUrl(string url) => _site.SourceForUrl(url);
 
     // --- Request handling ------------------------------------------------------------------
 
@@ -158,41 +81,41 @@ public sealed class CmsServer
         // Site
         api.MapGet("/site", () => new
         {
-            siteName = _workspace.Config.SiteName,
-            docsDir = _workspace.Config.DocsDir,
-            configFile = Path.GetFileName(_workspace.ConfigPath),
-            projectRoot = _workspace.ProjectRoot,
-            customDir = _workspace.Config.Theme.CustomDir,
+            siteName = _site.Workspace.Config.SiteName,
+            docsDir = _site.Workspace.Config.DocsDir,
+            configFile = Path.GetFileName(_site.Workspace.ConfigPath),
+            projectRoot = _site.Workspace.ProjectRoot,
+            customDir = _site.Workspace.Config.Theme.CustomDir,
             features = TemplateService.KnownFeatures,
             colors = TemplateService.Colors,
             siteKeys = TemplateService.SiteKeys,
         });
 
         // Pages
-        api.MapGet("/pages", () => _content.List());
-        api.MapGet("/page", (string path) => _content.Read(path));
+        api.MapGet("/pages", () => _site.Content.List());
+        api.MapGet("/page", (string path) => _site.Content.Read(path));
         api.MapGet("/page/by-url", (string url) =>
             SourceForUrl(Uri.UnescapeDataString(url)) is { } p ? Results.Ok(new { path = p }) : Results.Json(new { error = "No source page for this URL." }, statusCode: 404));
-        api.MapPost("/page/save", (SavePage req) => _content.Save(req.Path, req.Hash, ToPlain(req.FrontMatter), req.Body));
-        api.MapPost("/page/raw", (SaveRaw req) => _content.SaveRaw(req.Path, req.Hash, req.Raw));
-        api.MapPost("/page/create", (CreatePage req) => _content.Create(req.Path, req.Title, ToPlain(req.FrontMatter), req.Body, req.AddToNav));
-        api.MapPost("/page/move", (MovePage req) => _content.Move(req.From, req.To));
-        api.MapPost("/page/delete", (PathRequest req) => { _content.Delete(req.Path); return Results.Ok(new { ok = true }); });
-        api.MapGet("/page/references", (string path) => _content.ReferencesTo(path));
+        api.MapPost("/page/save", (SavePage req) => _site.Content.Save(req.Path, req.Hash, ToPlain(req.FrontMatter), req.Body));
+        api.MapPost("/page/raw", (SaveRaw req) => _site.Content.SaveRaw(req.Path, req.Hash, req.Raw));
+        api.MapPost("/page/create", (CreatePage req) => _site.Content.Create(req.Path, req.Title, ToPlain(req.FrontMatter), req.Body, req.AddToNav));
+        api.MapPost("/page/move", (MovePage req) => _site.Content.Move(req.From, req.To));
+        api.MapPost("/page/delete", (PathRequest req) => { _site.Content.Delete(req.Path); return Results.Ok(new { ok = true }); });
+        api.MapGet("/page/references", (string path) => _site.Content.ReferencesTo(path));
 
         api.MapGet("/page/blocks", async (string path, CancellationToken ct) =>
         {
-            var doc = _content.Read(path);
+            var doc = _site.Content.Read(path);
             var blocks = await Renderer.RenderBlocksAsync(doc.Path, doc.FrontMatter, doc.Body, ct);
             return new { page = doc, blocks, generated = GeneratedBy(doc) };
         });
         api.MapPost("/page/blocks/save", async (SaveBlocks req, CancellationToken ct) =>
         {
-            var doc = _content.Read(req.Path);
+            var doc = _site.Content.Read(req.Path);
             if (req.Hash is not null && req.Hash != doc.Hash)
                 throw new CmsConflictException("This page was changed outside the editor since you opened it. Reload it to get the latest version.");
             var body = MarkdownBlocks.Apply(doc.Body, Renderer.Pipeline, [.. req.Blocks.Select(b => new BlockEdit(b.Keep, b.Source))]);
-            var saved = _content.Save(req.Path, req.Hash, ToPlain(req.FrontMatter), body);
+            var saved = _site.Content.Save(req.Path, req.Hash, ToPlain(req.FrontMatter), body);
             var blocks = await Renderer.RenderBlocksAsync(saved.Path, saved.FrontMatter, saved.Body, ct);
             return new { page = saved, blocks };
         });
@@ -205,25 +128,25 @@ public sealed class CmsServer
         });
 
         // Navigation
-        api.MapGet("/nav", () => new { nav = _nav.Read(), pages = _content.List().Select(p => new { p.Path, p.Title, p.InNav }) });
-        api.MapPost("/nav", (NavRequest req) => { _nav.Write(req.Nav); return Results.Ok(new { nav = _nav.Read() }); });
+        api.MapGet("/nav", () => new { nav = _site.Nav.Read(), pages = _site.Content.List().Select(p => new { p.Path, p.Title, p.InNav }) });
+        api.MapPost("/nav", (NavRequest req) => { _site.Nav.Write(req.Nav); return Results.Ok(new { nav = _site.Nav.Read() }); });
 
         // Tags and categories
         api.MapGet("/taxonomy", (string field) =>
         {
-            var terms = _taxonomy.List(field);
-            var (similar, single) = _taxonomy.Report(field);
+            var terms = _site.Taxonomy.List(field);
+            var (similar, single) = _site.Taxonomy.Report(field);
             return new { field, terms, similar, singleUse = single.Select(s => s.Name) };
         });
-        api.MapPost("/taxonomy/rename", (RenameTerms req) => new { changed = _taxonomy.Rename(req.Field, req.From, req.To) });
-        api.MapPost("/taxonomy/delete", (DeleteTerms req) => new { changed = _taxonomy.Delete(req.Field, req.Names) });
-        api.MapPost("/taxonomy/assign", (AssignTerms req) => new { changed = _taxonomy.Assign(req.Field, req.Pages, req.Add ?? [], req.Remove ?? []) });
+        api.MapPost("/taxonomy/rename", (RenameTerms req) => new { changed = _site.Taxonomy.Rename(req.Field, req.From, req.To) });
+        api.MapPost("/taxonomy/delete", (DeleteTerms req) => new { changed = _site.Taxonomy.Delete(req.Field, req.Names) });
+        api.MapPost("/taxonomy/assign", (AssignTerms req) => new { changed = _site.Taxonomy.Assign(req.Field, req.Pages, req.Add ?? [], req.Remove ?? []) });
 
         // Media
-        api.MapGet("/media", () => _media.List());
+        api.MapGet("/media", () => _site.Media.List());
         api.MapGet("/media/file", (string path) =>
         {
-            var full = _media.Locate(path);
+            var full = _site.Media.Locate(path);
             return Results.File(full, ContentTypes.For(full), enableRangeProcessing: true);
         });
         api.MapPost("/media/upload", async (HttpRequest request, CancellationToken ct) =>
@@ -237,74 +160,74 @@ public sealed class CmsServer
             {
                 if (file.Length > MediaService.MaxUploadBytes) throw new CmsException($"'{file.FileName}' is larger than 100 MB.");
                 await using var stream = file.OpenReadStream();
-                saved.Add(await _media.UploadAsync(folder, file.FileName, stream, overwrite, ct));
+                saved.Add(await _site.Media.UploadAsync(folder, file.FileName, stream, overwrite, ct));
             }
             return Results.Ok(new { saved });
         }).DisableAntiforgery();
-        api.MapPost("/media/delete", (DeleteMedia req) => { _media.Delete(req.Path, req.Force); return Results.Ok(new { ok = true }); });
-        api.MapPost("/media/move", (MovePage req) => new { updatedPages = _media.Move(req.From, req.To) });
+        api.MapPost("/media/delete", (DeleteMedia req) => { _site.Media.Delete(req.Path, req.Force); return Results.Ok(new { ok = true }); });
+        api.MapPost("/media/move", (MovePage req) => new { updatedPages = _site.Media.Move(req.From, req.To) });
         api.MapPost("/media/webp", async (WebpRequest req, CancellationToken ct) =>
-            await _media.ConvertToWebpAsync(req.Paths, req.Quality ?? 80, req.MaxWidth, ct));
-        api.MapPost("/media/resize", async (ResizeRequest req, CancellationToken ct) => new { size = await _media.ResizeAsync(req.Path, req.MaxWidth, ct) });
+            await _site.Media.ConvertToWebpAsync(req.Paths, req.Quality ?? 80, req.MaxWidth, ct));
+        api.MapPost("/media/resize", async (ResizeRequest req, CancellationToken ct) => new { size = await _site.Media.ResizeAsync(req.Path, req.MaxWidth, ct) });
 
         // Source control
-        api.MapGet("/git/status", (CancellationToken ct) => _git.StatusAsync(ct));
-        api.MapGet("/git/diff", async (string? path, bool? staged, CancellationToken ct) => new { diff = await _git.DiffAsync(path, staged ?? false, ct) });
-        api.MapPost("/git/stage", (PathsRequest req, CancellationToken ct) => _git.StageAsync(req.Paths ?? [], ct));
-        api.MapPost("/git/unstage", (PathsRequest req, CancellationToken ct) => _git.UnstageAsync(req.Paths ?? [], ct));
-        api.MapPost("/git/discard", (PathsRequest req, CancellationToken ct) => _git.DiscardAsync(req.Paths ?? [], ct));
-        api.MapPost("/git/commit", (CommitRequest req, CancellationToken ct) => _git.CommitAsync(req.Message, req.StageAll, ct));
+        api.MapGet("/git/status", (CancellationToken ct) => _site.Git.StatusAsync(ct));
+        api.MapGet("/git/diff", async (string? path, bool? staged, CancellationToken ct) => new { diff = await _site.Git.DiffAsync(path, staged ?? false, ct) });
+        api.MapPost("/git/stage", (PathsRequest req, CancellationToken ct) => _site.Git.StageAsync(req.Paths ?? [], ct));
+        api.MapPost("/git/unstage", (PathsRequest req, CancellationToken ct) => _site.Git.UnstageAsync(req.Paths ?? [], ct));
+        api.MapPost("/git/discard", (PathsRequest req, CancellationToken ct) => _site.Git.DiscardAsync(req.Paths ?? [], ct));
+        api.MapPost("/git/commit", (CommitRequest req, CancellationToken ct) => _site.Git.CommitAsync(req.Message, req.StageAll, ct));
         // Not "/git/log": privacy blocklists in browser extensions block URLs containing "/log?".
-        api.MapGet("/git/history", (int? count, CancellationToken ct) => _git.LogAsync(count ?? 30, ct));
+        api.MapGet("/git/history", (int? count, CancellationToken ct) => _site.Git.LogAsync(count ?? 30, ct));
         api.MapGet("/git/file", async (string path, bool? committed, CancellationToken ct) =>
         {
-            var bytes = await _git.ReadFileAsync(path, committed ?? false, ct);
+            var bytes = await _site.Git.ReadFileAsync(path, committed ?? false, ct);
             return bytes is null ? Results.NotFound() : Results.Bytes(bytes, ContentTypes.For(path));
         });
         api.MapGet("/git/branches", async (CancellationToken ct) =>
         {
-            var (current, local, remote) = await _git.BranchesAsync(ct);
+            var (current, local, remote) = await _site.Git.BranchesAsync(ct);
             return new { current, local, remote };
         });
-        api.MapPost("/git/checkout", (CheckoutRequest req, CancellationToken ct) => _git.CheckoutAsync(req.Branch, req.Create, ct));
-        api.MapPost("/git/pull", (CancellationToken ct) => _git.PullAsync(ct));
-        api.MapPost("/git/push", (CancellationToken ct) => _git.PushAsync(ct));
-        api.MapPost("/git/fetch", (CancellationToken ct) => _git.FetchAsync(ct));
+        api.MapPost("/git/checkout", (CheckoutRequest req, CancellationToken ct) => _site.Git.CheckoutAsync(req.Branch, req.Create, ct));
+        api.MapPost("/git/pull", (CancellationToken ct) => _site.Git.PullAsync(ct));
+        api.MapPost("/git/push", (CancellationToken ct) => _site.Git.PushAsync(ct));
+        api.MapPost("/git/fetch", (CancellationToken ct) => _site.Git.FetchAsync(ct));
 
         // Blog authors (for the author picker)
-        api.MapGet("/blog/authors", () => BlogAuthors.List(_workspace));
+        api.MapGet("/blog/authors", () => BlogAuthors.List(_site.Workspace));
 
         // Icons (for the icon picker)
         api.MapGet("/icons", (string? q, int? limit) => IconCatalog.Search(q ?? "", Math.Clamp(limit ?? 120, 1, 500)));
 
         // Theme, templates and settings
-        api.MapGet("/templates", () => _templates.List());
+        api.MapGet("/templates", () => _site.Templates.List());
         api.MapGet("/template", (string name) =>
         {
-            var (text, original, overridden) = _templates.Read(name);
+            var (text, original, overridden) = _site.Templates.Read(name);
             return new { name, text, original, overridden };
         });
-        api.MapPost("/template", (SaveTemplate req) => { _templates.Save(req.Name, req.Text); return Results.Ok(new { ok = true }); });
-        api.MapPost("/template/revert", (NameRequest req) => { _templates.Revert(req.Name); return Results.Ok(new { ok = true }); });
+        api.MapPost("/template", (SaveTemplate req) => { _site.Templates.Save(req.Name, req.Text); return Results.Ok(new { ok = true }); });
+        api.MapPost("/template/revert", (NameRequest req) => { _site.Templates.Revert(req.Name); return Results.Ok(new { ok = true }); });
         // Plugins
-        api.MapGet("/plugins", () => PluginList(_plugins.List()));
-        api.MapPost("/plugins/save", (SavePlugin req) => PluginList(_plugins.Save(req.Name, req.Enabled, req.Options)));
-        api.MapPost("/plugins/remove", (NameRequest req) => PluginList(_plugins.Remove(req.Name)));
-        api.MapGet("/plugins/abbreviations", (string? file) => _plugins.ReadAbbreviations(file));
-        api.MapPost("/plugins/abbreviations", (SaveAbbreviations req) => _plugins.SaveAbbreviations(req.File, req.Entries ?? []));
-        api.MapGet("/plugins/file-filter", () => _plugins.ReadFileFilter());
-        api.MapPost("/plugins/file-filter", (SaveFileFilter req) => _plugins.SaveFileFilter(req.Yaml, req.Fields, req.IgnoreText));
-        api.MapGet("/plugins/blog-authors", () => new { file = _plugins.AuthorsFile(), authors = _plugins.ReadAuthors() });
-        api.MapPost("/plugins/blog-authors", (SaveAuthors req) => new { file = _plugins.AuthorsFile(), authors = _plugins.SaveAuthors(req.Authors ?? []) });
-        api.MapGet("/plugins/social-links", () => new { links = _plugins.ReadSocialLinks() });
-        api.MapPost("/plugins/social-links", (SaveSocialLinks req) => new { links = _plugins.SaveSocialLinks(req.Links ?? []) });
+        api.MapGet("/plugins", () => PluginList(_site.Plugins.List()));
+        api.MapPost("/plugins/save", (SavePlugin req) => PluginList(_site.Plugins.Save(req.Name, req.Enabled, req.Options)));
+        api.MapPost("/plugins/remove", (NameRequest req) => PluginList(_site.Plugins.Remove(req.Name)));
+        api.MapGet("/plugins/abbreviations", (string? file) => _site.Plugins.ReadAbbreviations(file));
+        api.MapPost("/plugins/abbreviations", (SaveAbbreviations req) => _site.Plugins.SaveAbbreviations(req.File, req.Entries ?? []));
+        api.MapGet("/plugins/file-filter", () => _site.Plugins.ReadFileFilter());
+        api.MapPost("/plugins/file-filter", (SaveFileFilter req) => _site.Plugins.SaveFileFilter(req.Yaml, req.Fields, req.IgnoreText));
+        api.MapGet("/plugins/blog-authors", () => new { file = _site.Plugins.AuthorsFile(), authors = _site.Plugins.ReadAuthors() });
+        api.MapPost("/plugins/blog-authors", (SaveAuthors req) => new { file = _site.Plugins.AuthorsFile(), authors = _site.Plugins.SaveAuthors(req.Authors ?? []) });
+        api.MapGet("/plugins/social-links", () => new { links = _site.Plugins.ReadSocialLinks() });
+        api.MapPost("/plugins/social-links", (SaveSocialLinks req) => new { links = _site.Plugins.SaveSocialLinks(req.Links ?? []) });
 
         api.MapGet("/extensions", () => new { extensions = Renderer.Extensions.Select(ExtensionDto) });
 
-        api.MapGet("/settings", () => _templates.ReadSettings());
-        api.MapPost("/settings", (JsonObject settings) => { _templates.SaveSettings(settings); return Results.Ok(_templates.ReadSettings()); });
-        api.MapGet("/config", () => new { text = _templates.ReadConfigFile() });
-        api.MapPost("/config", (ConfigRequest req) => { _templates.SaveConfigFile(req.Text); return Results.Ok(new { ok = true }); });
+        api.MapGet("/settings", () => _site.Templates.ReadSettings());
+        api.MapPost("/settings", (JsonObject settings) => { _site.Templates.SaveSettings(settings); return Results.Ok(_site.Templates.ReadSettings()); });
+        api.MapGet("/config", () => new { text = _site.Templates.ReadConfigFile() });
+        api.MapPost("/config", (ConfigRequest req) => { _site.Templates.SaveConfigFile(req.Text); return Results.Ok(new { ok = true }); });
 
         // Editor scripts and styles from plugins (ICmsExtension). Module imports cannot send the
         // token header; the files hold no site data.
@@ -395,7 +318,7 @@ public sealed class CmsServer
     /// <summary>Pages a plugin fills in at build time: the tags index and the blog index.</summary>
     private object? GeneratedBy(PageDocument doc)
     {
-        var plugins = _plugins.List();
+        var plugins = _site.Plugins.List();
         bool On(string name) => plugins.Any(p => p.Enabled && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (On("tags") && System.Text.RegularExpressions.Regex.IsMatch(doc.Body, @"<!--\s*material/tags"))
             return new { plugin = "tags", label = "Tags", what = "the tag index (every tag, with the pages that use it)" };
@@ -410,7 +333,7 @@ public sealed class CmsServer
     }
 
     private CmsExtensionEntry? FindExtension(string name) =>
-        _renderer?.Extensions.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        _site.RendererOrNull?.Extensions.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
     private static object ExtensionDto(CmsExtensionEntry e) => new
     {
@@ -429,7 +352,7 @@ public sealed class CmsServer
 
     private object PluginList(IReadOnlyList<PluginEntry> entries) => new
     {
-        plugins = entries.Select(e => new { e.Name, e.Enabled, e.Options, e.Index, known = _registry.Contains(e.Name) }),
+        plugins = entries.Select(e => new { e.Name, e.Enabled, e.Options, e.Index, known = _site.Registry.Contains(e.Name) }),
     };
     public sealed record SavePage(string Path, string? Hash, JsonElement? FrontMatter, string? Body);
     public sealed record SaveRaw(string Path, string? Hash, string Raw);

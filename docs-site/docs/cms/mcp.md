@@ -1,0 +1,116 @@
+---
+title: MCP server
+description: Let AI clients read, edit, render and check a Netdocs site over the Model Context Protocol.
+---
+
+# MCP server
+
+Netdocs includes a [Model Context Protocol](https://modelcontextprotocol.io/) server, so AI clients
+(Claude Code, Claude Desktop, VS Code and others) can work on a site with the same operations the
+[CMS](index.md) uses. It runs two ways:
+
+| Mode | Command | Transport |
+|---|---|---|
+| Standalone | `netdocs mcp` | stdio. The client starts the process. No port or running server. |
+| With the dev server | `netdocs serve --mcp` | Streamable HTTP at `http://localhost:8000/__mcp`. Works on the site you have open; changes trigger the normal rebuild and live reload. |
+
+Both expose the same tools. Git operations (commit, push, branches) are not exposed.
+
+## Setup
+
+=== "Claude Code"
+
+    ```bash
+    # stdio
+    claude mcp add netdocs -- netdocs mcp --config /path/to/site/appsettings.json
+
+    # or, with netdocs serve --mcp running
+    claude mcp add --transport http netdocs http://localhost:8000/__mcp
+    ```
+
+=== "JSON config"
+
+    Clients that read an `mcpServers` file (Claude Desktop, `.mcp.json`, Cursor):
+
+    ```json
+    {
+      "mcpServers": {
+        "netdocs": {
+          "command": "netdocs",
+          "args": ["mcp", "--config", "/path/to/site/appsettings.json"]
+        }
+      }
+    }
+    ```
+
+=== "VS Code"
+
+    `.vscode/mcp.json`:
+
+    ```json
+    {
+      "servers": {
+        "netdocs": {
+          "type": "stdio",
+          "command": "netdocs",
+          "args": ["mcp", "--config", "${workspaceFolder}/appsettings.json"]
+        }
+      }
+    }
+    ```
+
+`netdocs mcp` finds `appsettings.json` in the working directory when `--config` is omitted.
+Add `--read-only` to expose only the tools that do not write files.
+
+## Tools
+
+### Capabilities
+
+| Tool | Returns |
+|---|---|
+| `get_site` | Site name, folders, theme settings, enabled markdown extensions, configured plugins, supported theme features and palette colors. |
+| `list_plugins` | Configured plugins with options, the other built-in plugins, and the docs topic for each. |
+| `list_blocks` | Markdown for the blocks the visual editor inserts (admonitions, tabs, grids, cards, code, Mermaid, math, timeline) and blocks from plugins. |
+| `search_icons` | Icon shortcodes such as `:material-rocket-launch:` from the bundled icon sets. |
+| `read_docs` | The Netdocs reference, plugin and CMS pages, bundled with the executable. |
+
+### Pages
+
+| Tool | Does |
+|---|---|
+| `list_pages` | Lists pages with title, URL, tags, categories, date, draft flag and nav membership. |
+| `read_page` | Reads a page by docs path or site URL: front matter, body, raw text and a hash. |
+| `find_references` | Lists pages that link to a page or media file. |
+| `create_page` | Creates a page, optionally adding it to the nav. |
+| `update_page` | Saves front matter and/or body, or the raw file. Pass the hash from `read_page` to refuse a save over a change made elsewhere. |
+| `move_page` | Moves or renames a page and updates links to it and the nav. |
+| `delete_page` | Deletes a page and removes it from the nav. |
+
+### Rendering and checks
+
+| Tool | Does |
+|---|---|
+| `render_page` | Renders saved or unsaved markdown with the site's pipeline and plugins. Returns the HTML and relative links or images that point at missing files. |
+| `check_site` | Builds the whole site into a temp folder with link and anchor [validation](../reference/validation.md) on, and returns the warnings and errors. Optional orphan-page and unused-image checks. The site's output folder is not touched. |
+
+### Site
+
+| Tool | Does |
+|---|---|
+| `get_nav`, `set_nav` | Reads or replaces the nav in `appsettings.json`. |
+| `list_terms`, `rename_terms`, `delete_terms`, `assign_terms` | Tags and categories: usage, near-duplicates, rename/merge, remove, bulk assign. |
+| `list_media`, `move_media` | Media files with sizes and reference counts; moving a file updates the pages that use it. |
+| `convert_images_to_webp`, `resize_image` | Converts images to WebP and updates references; downscales an image in place. |
+| `save_plugin` | Turns a plugin on or off and sets its options. |
+| `update_settings` | Changes site and theme settings. Only the given keys change. |
+
+Edits to `appsettings.json` replace only the changed keys, so comments and layout in the rest of the
+file are kept.
+
+## Security
+
+- All paths are limited to the site's project folder.
+- `netdocs mcp` only talks to the process that started it.
+- The `/__mcp` endpoint is off unless `--mcp` is given. It listens on localhost, refuses requests
+  whose `Host` or `Origin` is not localhost, and only accepts `application/json`, so web pages open
+  in a browser cannot call it.

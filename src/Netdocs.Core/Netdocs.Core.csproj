@@ -40,4 +40,16 @@
       <LogicalName>icons/icons.json.gz</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
+  <!-- Reference docs served to MCP clients by the read_docs tool. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\docs-site\docs\reference\*.md">
+      <LogicalName>docs/reference/%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\docs-site\docs\plugins\*.md">
+      <LogicalName>docs/plugins/%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\docs-site\docs\cms\*.md">
+      <LogicalName>docs/cms/%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
 </Project>

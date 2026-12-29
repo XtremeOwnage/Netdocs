@@ -55,6 +55,11 @@ public static class CliApp
             builder.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "HH:mm:ss "; });
             builder.SetMinimumLevel(opts.Verbose ? LogLevel.Trace : LogLevel.Information);
             if (opts.Verbose) builder.AddFilter(null, LogLevel.Trace);
+            if (command == "mcp")
+            {
+                // stdout carries the protocol; logs go to stderr.
+                builder.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
+            }
             builder.AddProvider(new WarningCounterProvider(warnings));
         });
         var log = loggerFactory.CreateLogger("netdocs");
@@ -69,6 +74,7 @@ public static class CliApp
                 "deploy" => await DeployAsync(configPath, opts, loggerFactory, warnings),
                 "serve" => await ServeAsync(configPath, opts, loggerFactory),
                 "watch" => await WatchAsync(configPath, opts, loggerFactory),
+                "mcp" => await McpAsync(configPath, opts, loggerFactory),
                 _ => Unknown(log, command),
             };
         }
@@ -139,9 +145,18 @@ public static class CliApp
     private static async Task<int> ServeAsync(string configPath, CliOptions opts, ILoggerFactory loggerFactory)
     {
         var (config, buildOptions) = LoadConfig(configPath, opts, serve: true);
-        var server = new DevServer(configPath, config, buildOptions, BuildRegistry(), loggerFactory, opts.Port, cms: !opts.NoCms);
+        Netdocs.Core.Mcp.McpServer.Version = GetVersion();
+        var server = new DevServer(configPath, config, buildOptions, BuildRegistry(), loggerFactory, opts.Port, cms: !opts.NoCms,
+            mcp: opts.Mcp, registryFactory: BuildRegistry);
         await server.RunAsync();
         return 0;
+    }
+
+    private static async Task<int> McpAsync(string configPath, CliOptions opts, ILoggerFactory loggerFactory)
+    {
+        Netdocs.Core.Mcp.McpServer.Version = GetVersion();
+        var (config, buildOptions) = LoadConfig(configPath, opts, serve: true);
+        return await McpCommand.RunAsync(configPath, config, buildOptions, BuildRegistry, opts.ReadOnly, loggerFactory);
     }
 
     private static async Task<int> WatchAsync(string configPath, CliOptions opts, ILoggerFactory loggerFactory)
@@ -357,6 +372,8 @@ public static class CliApp
                 case "--strict": opts.Strict = true; break;
                 case "--prod" or "--production": opts.Production = true; break;
                 case "--verbose" or "-v": opts.Verbose = true; break;
+                case "--mcp": opts.Mcp = true; break;
+                case "--read-only": opts.ReadOnly = true; break;
             }
         }
         return opts;
@@ -373,6 +390,7 @@ public static class CliApp
               netdocs deploy [options]    Build, then publish to the configured deploy target
               netdocs serve [options]     Serve with live reload and the local CMS (/__cms/)
               netdocs watch [options]     Publish daemon: poll a git remote and rebuild on push
+              netdocs mcp [options]       MCP server on stdin/stdout for AI clients
               netdocs new [path]           Scaffold an annotated appsettings.json
               netdocs import [mkdocs.yml]  Convert an mkdocs.yml to appsettings.json
               netdocs export <file.md>     Render one page to PDF/PNG/WebP (see 'netdocs export --help')
@@ -388,6 +406,8 @@ public static class CliApp
                   --clean           Remove existing output before building
                   --no-cache        Ignore the incremental render cache (full re-render)
                   --no-cms          Serve without the local CMS and in-page editor (serve)
+                  --mcp             Also serve an MCP endpoint at /__mcp (serve)
+                  --read-only       Expose only the MCP tools that do not write files (mcp)
                   --strict          Treat warnings (and plugin/template errors) as failures
                   --prod            Production build (enables prod-only plugins)
                   --drafts          Include 'draft: true' pages (default for serve only)
@@ -440,6 +460,8 @@ internal sealed class CliOptions
     public bool Strict { get; set; }
     public bool Production { get; set; }
     public bool Verbose { get; set; }
+    public bool Mcp { get; set; }
+    public bool ReadOnly { get; set; }
 }
 
 /// <summary>Thread-safe counter of warning/error log entries, used to enforce strict mode.</summary>

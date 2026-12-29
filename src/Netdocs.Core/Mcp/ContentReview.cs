@@ -119,6 +119,11 @@ public static partial class ContentReview
             findings.Add(new ReviewFinding("override-" + name.Replace(".html", ""), $"`{name}` is overridden. Replacing the page template can drop the theme stylesheet, scripts (Mermaid, search) and the editor hooks.",
                 "Remove the override and use built-in blocks, `extraCss`, theme settings and partial overrides instead.", site.Templates.CustomDir is { } d ? Path.Combine(d, name) : name));
 
+        foreach (var name in overridden.Where(n => n.StartsWith("partials/", StringComparison.Ordinal)
+            && (n.Contains("tabs", StringComparison.Ordinal) || n.Contains("nav", StringComparison.Ordinal) || n.Contains("header", StringComparison.Ordinal))))
+            findings.Add(new ReviewFinding("override-nav", $"`{name}` is overridden. The theme builds the header, tabs and sidebar from `nav`.",
+                "Remove the override and set the menu with set_nav and theme features (navigation.tabs, navigation.sections).", site.Templates.CustomDir is { } d ? Path.Combine(d, name) : name));
+
         var json = site.Templates.ReadConfigFile();
         if (JsonSpanEditor.Get(json, "Netdocs", "extra") is JsonObject extra)
             foreach (var (key, _) in extra)

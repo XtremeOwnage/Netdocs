@@ -314,7 +314,13 @@ public sealed partial class McpTests : IDisposable
         Assert.Equal("extra.md", saved!["page"]!["path"]!.GetValue<string>());
         Assert.Contains(saved["review"]!.AsArray(), f => f!["rule"]!.GetValue<string>() == "html-table");
 
+        Directory.CreateDirectory(Path.Combine(_root, "overrides", "partials"));
+        File.WriteAllText(Path.Combine(_root, "overrides", "partials", "tabs.html"), "<nav></nav>");
+        var config = File.ReadAllText(_configPath).Replace("\"name\": \"material\",", "\"name\": \"material\", \"customDir\": \"overrides\",");
+        File.WriteAllText(_configPath, config);
+        server = Server();
         var site = (await Call(server, "review_site")).Value!.AsArray();
+        Assert.Contains(site, f => f!["rule"]!.GetValue<string>() == "override-nav");
         Assert.Contains(site, f => f!["rule"]!.GetValue<string>() == "not-in-nav");
         Assert.Contains(site, f => f!["rule"]!.GetValue<string>() == "plugin-search");
 

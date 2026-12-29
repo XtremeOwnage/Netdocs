@@ -61,6 +61,7 @@ something Netdocs already has. It does this in three places:
 | `no-title` | No `title` and no `#` heading. |
 | `nav-unset`, `not-in-nav` | No `nav`, or pages missing from it. |
 | `override-main`, `override-base` | `main.html` or `base.html` is overridden. |
+| `override-nav` | A header, tabs or nav partial is overridden. |
 | `custom-menu` | An `extra.*` key that looks like a menu. |
 | `plugin-tags`, `plugin-blog`, `plugin-search` | Content that needs a plugin that is off. |
 | `html-pages` | `.html` files in the docs folder. |

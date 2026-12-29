@@ -149,6 +149,7 @@ public static class FeatureMap
         | Code | Fences with `title="file.py"`, `linenums="1"`, `hl_lines="2"` | `<pre>` |
         | Posts, tags, feeds, old URLs | blog, tags, rss, redirects plugins (save_plugin) | Hand-made index pages |
         | Colors, fonts, logo, dark mode | Theme settings: palette, font, logo, favicon (update_settings) | Overriding main.html |
-        | Custom look | `extraCss` stylesheet plus `{ .class }` attributes | Inline styles, replacing templates |
+        | Custom look, every page | A stylesheet in `extraCss` (write_stylesheet, site_wide) plus `{ .class }` attributes | Inline styles, `<style>` blocks, replacing templates |
+        | Custom look, one page | `page.css` next to `page.md` (write_stylesheet, page); shared by a few pages: `extra_css:` front matter | Inline styles, `<style>` blocks |
         """;
 }

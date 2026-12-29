@@ -25,7 +25,7 @@ matter of translating keys to JSON.
 | `nav` | array | — | Ordered navigation tree. |
 | `plugins` | array | — | Enabled [plugins](../plugins/index.md) and their options. |
 | `markdownExtensions` | array | — | [Markdown extensions](markdown-extensions.md) and options. |
-| `extraCss` | array | — | Extra stylesheet hrefs injected into every page. |
+| `extraCss` | array | — | Stylesheets loaded on every page. Pages can add their own; see [Custom CSS](custom-css.md). |
 | `extraJavaScript` | array | — | Extra script srcs injected before `</body>`. |
 | `exclude` | array | — | Glob patterns (docs-relative) to exclude from discovery. |
 | `extra` | object | — | Arbitrary data exposed to templates (e.g. `social` links). |

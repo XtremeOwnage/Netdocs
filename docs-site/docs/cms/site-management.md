@@ -85,6 +85,14 @@ documentation.
 ![The theme screen: look, color palettes and feature switches](../assets/cms/theme.webp)
 ^^^ Feature switches come with a short explanation of what each one does.
 
+## Stylesheets
+
+**Stylesheets** lists every `.css` file in the docs folder and where it loads: on every page
+(`extraCss`), on its own page (`page.css` next to `page.md`), or on pages that list it in
+`extra_css`. Select a file to edit it next to a live preview of a page that uses it. **Load on every
+page** adds the file to `extraCss` or removes it. **New stylesheet** creates a file, and **Delete**
+removes it and its `extraCss` entry. See [Custom CSS](../reference/custom-css.md).
+
 ## Templates
 
 **Templates** lists every template and partial of the theme. Editing one saves your version to the

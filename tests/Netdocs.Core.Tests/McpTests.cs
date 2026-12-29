@@ -298,6 +298,8 @@ public sealed partial class McpTests : IDisposable
             - one
             </div>
 
+            <style>.hero { color: red; }</style>
+
             ```html
             <table><tr><td>in a code block</td></tr></table>
             ```
@@ -307,6 +309,7 @@ public sealed partial class McpTests : IDisposable
         Assert.Contains("html-callout", rules);
         Assert.Contains("grid-class", rules);
         Assert.Contains("wrapper-blank-lines", rules);
+        Assert.Contains("html-style", rules);
         Assert.DoesNotContain("html-table", rules);
         Assert.DoesNotContain("no-title", rules);
 
@@ -353,6 +356,40 @@ public sealed partial class McpTests : IDisposable
         Assert.Contains("https://example.com", got["result"]!["messages"]![0]!["content"]!["text"]!.GetValue<string>());
         var missing = await Send(server, "prompts/get", new JsonObject { ["name"] = "author_page" });
         Assert.Equal(-32602, missing["error"]!["code"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task Stylesheet_tools_write_site_wide_and_page_css()
+    {
+        var server = Server();
+        var site = await Call(server, "write_stylesheet", new JsonObject { ["path"] = "assets/css/site.css", ["text"] = "body{margin:0}", ["site_wide"] = true });
+        Assert.False(site.IsError, site.Text);
+        Assert.Equal(["assets/css/site.css"], JsonConfigLoader.Load(_configPath).ExtraCss);
+
+        var page = await Call(server, "write_stylesheet", new JsonObject { ["page"] = "guide/setup.md", ["text"] = "h1{color:red}" });
+        Assert.False(page.IsError, page.Text);
+        Assert.Equal("guide/setup.css", page.Value!["path"]!.GetValue<string>());
+        Assert.Equal("guide/setup.md", page.Value!["page"]!.GetValue<string>());
+
+        var stale = await Call(server, "write_stylesheet", new JsonObject { ["page"] = "guide/setup.md", ["text"] = "h1{}", ["hash"] = "0000" });
+        Assert.True(stale.IsError);
+
+        var read = await Call(server, "read_stylesheet", new JsonObject { ["page"] = "guide/setup.md" });
+        Assert.Equal("h1{color:red}", read.Value!["text"]!.GetValue<string>());
+
+        File.WriteAllText(Path.Combine(_root, "docs", "index.md"), "---\ntitle: Home\nextra_css: [assets/css/site.css]\n---\n# Home\n");
+        var list = await Call(server, "list_stylesheets");
+        var files = list.Value!["files"]!.AsArray();
+        var siteFile = files.Single(f => f!["path"]!.GetValue<string>() == "assets/css/site.css")!;
+        Assert.True(siteFile["siteWide"]!.GetValue<bool>());
+        Assert.Equal("index.md", siteFile["pages"]![0]!.GetValue<string>());
+
+        Assert.True((await Call(server, "write_stylesheet", new JsonObject { ["path"] = "notes.txt", ["text"] = "" })).IsError);
+        Assert.True((await Call(server, "write_stylesheet", new JsonObject { ["path"] = "../out.css", ["text"] = "" })).IsError);
+
+        Assert.False((await Call(server, "delete_stylesheet", new JsonObject { ["path"] = "assets/css/site.css" })).IsError);
+        Assert.Empty(JsonConfigLoader.Load(_configPath).ExtraCss);
+        Assert.False(File.Exists(Path.Combine(_root, "docs", "assets", "css", "site.css")));
     }
 
     [Fact]

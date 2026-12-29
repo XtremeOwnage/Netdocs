@@ -165,6 +165,11 @@ public sealed class ContentStore(CmsWorkspace workspace, NavService nav)
         File.Move(source, target, overwrite: string.Equals(source, target, StringComparison.OrdinalIgnoreCase));
         if (moved != text) CmsWorkspace.WriteText(target, moved);
 
+        var sourceCss = Path.ChangeExtension(source, ".css");
+        var targetCss = Path.ChangeExtension(target, ".css");
+        if (File.Exists(sourceCss) && (!File.Exists(targetCss) || string.Equals(sourceCss, targetCss, StringComparison.OrdinalIgnoreCase)))
+            File.Move(sourceCss, targetCss, overwrite: true);
+
         var updatedPages = RewriteReferences(to, t => t.Equals(from, StringComparison.OrdinalIgnoreCase) ? to : null);
         var navChanged = nav.RenamePath(from, to);
         return new MoveResult(to, updatedPages, navChanged);
@@ -177,6 +182,8 @@ public sealed class ContentStore(CmsWorkspace workspace, NavService nav)
         var full = RequirePage(path);
         var rel = workspace.ToDocsRelative(full);
         File.Delete(full);
+        var css = Path.ChangeExtension(full, ".css");
+        if (File.Exists(css)) File.Delete(css);
         nav.RemovePath(rel);
     }
 

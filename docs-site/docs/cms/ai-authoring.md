@@ -39,7 +39,9 @@ Material for MkDocs docs come last, since the config format and plugin set diffe
    map. Ask before working around something that has no built-in.
 3. **Configure.** Set the menu with `set_nav`. Turn on plugins with `save_plugin` (blog, tags,
    search, redirects, glightbox, social). Set name, logo, palette, fonts and theme features with
-   `update_settings`. Put the rest of the look in an `extraCss` stylesheet.
+   `update_settings`. Put the rest of the look in a site-wide stylesheet (`write_stylesheet` with
+   `site_wide: true`), and styles for a single page in that page's own stylesheet
+   (`write_stylesheet` with `page`). See [Custom CSS](../reference/custom-css.md).
 4. **Pages.** Write markdown with the blocks from `list_blocks`, and fix the review findings each
    save returns. Find icons with `search_icons`, and convert images with `convert_images_to_webp`.
 5. **Check.** Run `review_site`, then `check_site`, until both report nothing.
@@ -61,7 +63,8 @@ Material for MkDocs docs come last, since the config format and plugin set diffe
 | Code | Fences with `title`, `linenums`, `hl_lines` ([code blocks](../reference/code-blocks.md)) | `<pre>` |
 | Posts, tags, feeds, old URLs | [blog](../plugins/blog.md), [tags](../plugins/tags.md), [rss](../plugins/rss.md), [redirects](../plugins/redirects.md) | Hand-made index pages |
 | Colors, fonts, logo, dark mode | [Theme settings](../reference/theme.md) | Overriding `main.html` |
-| Custom look | An `extraCss` stylesheet plus `{ .class }` attributes | Inline styles, replacing templates |
+| Custom look, every page | A stylesheet in `extraCss` plus `{ .class }` attributes ([Custom CSS](../reference/custom-css.md)) | Inline styles, `<style>` blocks, replacing templates |
+| Custom look, one page | `page.css` next to `page.md`; shared by a few pages: `extra_css` front matter | Inline styles, `<style>` blocks |
 
 ## Review findings
 
@@ -69,7 +72,7 @@ Material for MkDocs docs come last, since the config format and plugin set diffe
 |---|---|
 | `mostly-html` | 40% or more of a page's content lines are HTML. |
 | `html-details`, `html-callout`, `html-tabs`, `html-table`, `html-button`, `html-svg`, `html-mermaid`, `html-text` | HTML that has a built-in equivalent. |
-| `inline-style`, `html-script` | Inline styles or scripts in page content. |
+| `inline-style`, `html-style`, `html-script` | Inline styles, `<style>` blocks or scripts in page content. |
 | `grid-class` | A grid wrapper whose class is not exactly `grid` or `grid cards`. The visual editor shows it as raw markdown. |
 | `grid-markdown` | A grid wrapper without the `markdown` attribute, so its content is not parsed. |
 | `wrapper-blank-lines` | A `markdown` wrapper without blank lines inside it, so the editor cannot split its blocks. |

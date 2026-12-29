@@ -91,6 +91,7 @@ matching entry in your `nav` configuration — a config `nav` title always wins 
 | `icon` | Navigation icon for the page (any bundled icon name, e.g. `material/key`). |
 | `tags` | List of tags; collected by the [tags plugin](../plugins/tags.md). |
 | `template` | Render the page with a different theme template. |
+| `extra_css` | Stylesheets loaded on this page after the site-wide ones. See [Custom CSS](custom-css.md). |
 | `hide` | List of theme chrome to drop from the page — `toc`, `nav`, `path`. See below. |
 | `draft` | `true` keeps the page out of the built site: no HTML output, and absent from the navigation, blog listings, tags, RSS feeds, search and the sitemap. See below. |
 

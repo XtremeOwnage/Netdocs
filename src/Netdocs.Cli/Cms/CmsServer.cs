@@ -224,6 +224,14 @@ public sealed class CmsServer
 
         api.MapGet("/extensions", () => new { extensions = Renderer.Extensions.Select(ExtensionDto) });
 
+        // Stylesheets
+        api.MapGet("/styles", () => new { siteWide = _site.Stylesheets.SiteWide(), files = _site.Stylesheets.List() });
+        api.MapGet("/styles/file", (string path) => _site.Stylesheets.Read(path));
+        api.MapGet("/styles/page", (string path) => _site.Stylesheets.Read(_site.Stylesheets.PageStylesheetPath(path)));
+        api.MapPost("/styles/file", (SaveStylesheet req) => _site.Stylesheets.Save(req.Path, req.Hash, req.Text ?? "", req.SiteWide));
+        api.MapPost("/styles/site-wide", (SiteWideRequest req) => _site.Stylesheets.SetSiteWide(req.Path, req.SiteWide));
+        api.MapPost("/styles/delete", (PathRequest req) => { _site.Stylesheets.Delete(req.Path); return Results.Ok(new { ok = true }); });
+
         api.MapGet("/settings", () => _site.Templates.ReadSettings());
         api.MapPost("/settings", (JsonObject settings) => { _site.Templates.SaveSettings(settings); return Results.Ok(_site.Templates.ReadSettings()); });
         api.MapGet("/config", () => new { text = _site.Templates.ReadConfigFile() });
@@ -372,6 +380,8 @@ public sealed class CmsServer
     public sealed record CheckoutRequest(string Branch, bool Create);
     public sealed record SaveTemplate(string Name, string Text);
     public sealed record ConfigRequest(string Text);
+    public sealed record SaveStylesheet(string Path, string? Hash, string? Text, bool? SiteWide);
+    public sealed record SiteWideRequest(string Path, bool SiteWide);
 }
 
 internal static class ContentTypes

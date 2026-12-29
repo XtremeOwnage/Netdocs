@@ -36,6 +36,7 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
             Use Netdocs' built-in features instead of raw HTML, template overrides or hand-built menus, and turn on a plugin or theme feature rather than imitating it.
             First steps: get_site (settings, enabled and available plugins), get_nav, list_blocks. Set the menu with set_nav; enable plugins with save_plugin and theme options with update_settings. read_docs has the full syntax reference.
             read_page returns a hash; pass it to update_page so a change made elsewhere is not overwritten. create_page and update_page return review findings for the page: fix them.
+            CSS: write_stylesheet with site_wide true for styles on every page (extraCss), or with page for one page (guide/setup.css next to guide/setup.md). Several pages can share a file through extra_css front matter. No inline styles or <style> blocks.
             Use move_page to rename or move pages (links and nav follow). Use render_page to preview, review_page / review_site to find hand-built HTML, and check_site at the end for broken links, anchors and remaining findings.
             Converting an existing site: the convert_site prompt or read_docs cms/ai-authoring. Git operations are not available.
 
@@ -220,6 +221,15 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
             "Reviews every page (as review_page) plus the site: nav not set or missing pages, overridden main/base templates, hand-built menus in extra, and plugins the content needs but that are off. Fast; no build.",
             Schema(), true, false, (_, _) => Task.FromResult<object?>(ReviewAll()));
 
+        yield return Tool("list_stylesheets", "List stylesheets",
+            "Stylesheets in the docs folder and where each loads: siteWide (listed in extraCss, every page), page (the page whose own stylesheet it is: guide/setup.css loads only on guide/setup.md) and pages (pages that list it in extra_css front matter). Also returns the extraCss list, which can include remote URLs.",
+            Schema(), true, false, (_, _) => Task.FromResult<object?>(new { siteWide = _site.Stylesheets.SiteWide(), files = _site.Stylesheets.List() }));
+
+        yield return Tool("read_stylesheet", "Read stylesheet",
+            "A stylesheet's text and hash. Give 'path' (docs-relative .css file) or 'page' (a markdown page: returns that page's own stylesheet, which may not exist yet).",
+            Schema(("path", Str("Docs-relative .css path."), false), ("page", Str("Docs-relative page path, for the page's own stylesheet."), false)),
+            true, false, (a, _) => Task.FromResult<object?>(_site.Stylesheets.Read(StylesheetPath(a))));
+
         yield return Tool("get_nav", "Get navigation",
             "The nav tree from appsettings.json. Each entry has 'path' (a page) or 'title' with 'children' (a section); entries may carry 'icon'. Empty means the nav is built from the folder structure.",
             Schema(), true, false, (_, _) => Task.FromResult<object?>(new { nav = _site.Nav.Read() }));
@@ -337,6 +347,20 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
             Schema(("from", Str("Current docs-relative path."), true), ("to", Str("New docs-relative path."), true)),
             false, false, Write((a, _) => new { updatedPages = _site.Media.Move(ReqStr(a, "from"), ReqStr(a, "to")) }));
 
+        yield return Tool("write_stylesheet", "Write stylesheet",
+            "Creates or replaces a .css file in the docs folder. Give 'path', or 'page' to write that page's own stylesheet (guide/setup.md -> guide/setup.css, loaded only on that page). Set site_wide true to add the file to extraCss so it loads on every page, false to remove it. Pass the hash from read_stylesheet when replacing a file. Page stylesheets load after site-wide ones.",
+            Schema(("path", Str("Docs-relative .css path, e.g. 'assets/css/site.css'."), false),
+                   ("page", Str("Docs-relative page path, for the page's own stylesheet."), false),
+                   ("text", Str("Complete CSS text."), true),
+                   ("hash", Str("Hash from read_stylesheet. Omit for a new file."), false),
+                   ("site_wide", Bool("Add to (true) or remove from (false) extraCss. Omit to leave it."), false)),
+            false, false, Write((a, _) => _site.Stylesheets.Save(StylesheetPath(a), OptStr(a, "hash"), ReqStr(a, "text"), OptBool(a, "site_wide"))));
+
+        yield return Tool("delete_stylesheet", "Delete stylesheet",
+            "Deletes a .css file from the docs folder and removes it from extraCss. extra_css front matter that lists it is not changed; list_stylesheets shows which pages do.",
+            Schema(("path", Str("Docs-relative .css path."), false), ("page", Str("Docs-relative page path, for the page's own stylesheet."), false)),
+            false, true, Write((a, _) => { _site.Stylesheets.Delete(StylesheetPath(a)); return new { ok = true }; }));
+
         yield return Tool("save_plugin", "Configure plugin",
             "Enables or disables a plugin and sets its options in appsettings.json. Adds the plugin when it is not configured. Omit 'options' to keep the current options.",
             Schema(("name", Str("Plugin name, e.g. 'blog'."), true),
@@ -447,7 +471,7 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
 
         1. Inventory: call get_site, get_nav, list_plugins and list_blocks. Read read_docs cms/ai-authoring.
         2. Map the source: list its pages, menu structure and each recurring element (callouts, FAQs, tabs, columns, cards, buttons, galleries, tables, diagrams, posts, tags). Match each to the feature map below. Note anything with no built-in and ask before working around it.
-        3. Configure first: set_nav for the menu and page order; save_plugin for needed plugins (blog, tags, search, redirects, glightbox, social...); update_settings for name, logo, palette, fonts and theme features. Put remaining look-and-feel in an extraCss stylesheet, not template overrides.
+        3. Configure first: set_nav for the menu and page order; save_plugin for needed plugins (blog, tags, search, redirects, glightbox, social...); update_settings for name, logo, palette, fonts and theme features. Put remaining look-and-feel in a site-wide stylesheet (write_stylesheet with site_wide true), not template overrides; styles for one page go in that page's own stylesheet (write_stylesheet with page).
         4. Pages: create_page / update_page in markdown with list_blocks syntax. Fix every review finding these return. Use search_icons for icons. Convert images with convert_images_to_webp.
         5. Check: review_site, then check_site, until both report nothing.
 
@@ -464,6 +488,13 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
 
         {FeatureMap.Table}
         """;
+
+    private string StylesheetPath(JsonObject a)
+    {
+        if (OptStr(a, "path") is { Length: > 0 } path) return path;
+        if (OptStr(a, "page") is { Length: > 0 } page) return _site.Stylesheets.PageStylesheetPath(page);
+        throw new McpArgumentException("Give 'path' or 'page'.");
+    }
 
     private string PagePath(JsonObject a)
     {

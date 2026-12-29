@@ -83,7 +83,7 @@ public static class PageRenderer
             ["hide"] = HiddenElements(page),
             ["highlight"] = site.Config.Theme.Highlight,
             ["extra"] = site.Config.Extra,
-            ["stylesheets"] = ResolveHrefs(site.Config.ExtraCss, assets.Stylesheets),
+            ["stylesheets"] = Stylesheets(site.Config, page, assets),
             ["scripts"] = assets.Scripts.Select(s => s.Src).Concat(site.Config.ExtraJavaScript).ToList(),
             ["inline_scripts"] = assets.InlineScripts,
             ["content"] = page.HtmlContent,
@@ -258,8 +258,14 @@ public static class PageRenderer
         return trail;
     }
 
-    private static List<string> ResolveHrefs(IEnumerable<string> a, IEnumerable<string> b) =>
-        a.Concat(b).ToList();
+    /// <summary>Site-wide <c>extraCss</c>, plugin stylesheets, then the page's own stylesheets.</summary>
+    internal static List<string> Stylesheets(SiteConfig config, Page page, PluginAssets assets)
+    {
+        var list = config.ExtraCss.Concat(assets.Stylesheets).ToList();
+        foreach (var href in PageStylesheets.For(page))
+            if (!list.Contains(href, StringComparer.Ordinal)) list.Add(href);
+        return list;
+    }
 
     /// <summary>Relative prefix from a page URL back to the site root (e.g. "blog/post/" -> "../../").</summary>
     public static string BaseUrl(string url)

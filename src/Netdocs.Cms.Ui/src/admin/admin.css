@@ -314,3 +314,13 @@ ul.plain li { padding: 3px 0; }
 .preview-status { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 14px; background: var(--accent); color: #fff; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / .25); }
 .spinner { width: 12px; height: 12px; border: 2px solid rgb(255 255 255 / .4); border-top-color: #fff; border-radius: 50%; animation: nd-spin .8s linear infinite; display: inline-block; }
 @keyframes nd-spin { to { transform: rotate(360deg); } }
+
+/* Stylesheets screen */
+.styles-grid { display: grid; grid-template-columns: minmax(220px, 320px) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 1100px) { .styles-grid { grid-template-columns: 1fr; } }
+.styles-list li { padding: 4px 0; }
+.styles-list li.on a { font-weight: 600; color: var(--accent); }
+.styles-editor { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.styles-editor__head { flex-wrap: wrap; }
+.editor-grid--styles { height: calc(100vh - 190px); }
+.editor-grid--styles .editor-code { min-height: 300px; }

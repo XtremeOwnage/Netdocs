@@ -94,7 +94,7 @@ public static class StandalonePageBuilder
         {
             ["base_url"] = DirectoryUri(ThemePaths.Root),
             ["export_base_href"] = DirectoryUri(baseDir),
-            ["export_stylesheets"] = ResolveAssetUrls(config.ExtraCss.Concat(host.Assets.Stylesheets), host.Assets, baseDir),
+            ["export_stylesheets"] = ResolveAssetUrls(PageRenderer.Stylesheets(config, page, host.Assets), host.Assets, baseDir),
             ["export_scripts"] = ResolveAssetUrls(
                 host.Assets.Scripts.Select(s => s.Src).Concat(config.ExtraJavaScript), host.Assets, baseDir),
             ["palette_scheme"] = paletteScheme,

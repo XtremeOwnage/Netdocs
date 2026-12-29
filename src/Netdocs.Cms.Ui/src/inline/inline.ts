@@ -2331,7 +2331,7 @@ function tableEditor(initial: Table) {
 }
 
 // Front matter keys with their own controls; anything else is shown as a custom attribute.
-const knownKeys = ['title', 'description', 'tags', 'categories', 'date', 'draft', 'icon', 'template', 'hide', 'nav_title', 'page_title', 'authors', 'slug', 'image', 'rss_title', 'rss_description', 'tags_title', 'redirect_from'];
+const knownKeys = ['title', 'description', 'tags', 'categories', 'date', 'draft', 'icon', 'template', 'hide', 'nav_title', 'page_title', 'authors', 'slug', 'image', 'rss_title', 'rss_description', 'tags_title', 'redirect_from', 'extra_css'];
 
 /** The docs-relative path of a page-relative file reference, for thumbnails. */
 function docsPath(pagePath: string, ref: string): string {
@@ -2370,11 +2370,12 @@ async function openSettings() {
   const str = (k: string) => (typeof fm[k] === 'string' || typeof fm[k] === 'number' ? String(fm[k]) : '');
   const list = (k: string) => (Array.isArray(fm[k]) ? (fm[k] as Json[]).map(String) : typeof fm[k] === 'string' ? [fm[k] as string] : []);
 
-  const [tagTerms, categoryTerms, templates, authorList] = await Promise.all([
+  const [tagTerms, categoryTerms, templates, authorList, stylesheetList] = await Promise.all([
     api.taxonomy('tags').then((t) => t.terms.map((x) => x.name)).catch(() => [] as string[]),
     api.taxonomy('categories').then((t) => t.terms.map((x) => x.name)).catch(() => [] as string[]),
     pageTemplates(),
     api.blogAuthors().catch(() => [] as { id: string; name: string }[]),
+    api.stylesheets().then((x) => x.files.map((f) => f.path)).catch(() => [] as string[]),
   ]);
   const dateMap = typeof fm.date === 'object' && fm.date && !Array.isArray(fm.date) ? fm.date as Record<string, Json> : null;
   const isPost = /(^|\/)posts\//.test(s.page.path) || 'authors' in fm || 'categories' in fm || dateMap !== null;
@@ -2395,6 +2396,7 @@ async function openSettings() {
   const tagsTitle = input(str('tags_title'), 'Empty: uses the title');
   const postImage = imageInput(str('image'), s.page.path);
   const redirectFrom = chipInput(list('redirect_from'), []);
+  const extraCss = chipInput(list('extra_css'), stylesheetList);
   const draft = el('input', { type: 'checkbox' }) as HTMLInputElement;
   draft.checked = fm.draft === true;
   const icon = iconInput(str('icon'));
@@ -2450,6 +2452,7 @@ async function openSettings() {
       field('Old addresses', redirectFrom.root, 'Paths that should forward here (redirect_from), such as old/page/. Needs the Redirects plugin.'),
       field('Icon', icon.root, 'Shown next to the page in the navigation'),
       field('Template', template, 'Page templates come from the theme and your overrides folder'),
+      field('Extra stylesheets', extraCss.root, 'extra_css: docs-relative .css files that load on this page after the site-wide ones. A .css file next to the page with the same name loads automatically; edit it in the admin page editor (Page CSS).'),
       el('div', { class: 'ndcms-field' }, el('span', { class: 'ndcms-field__label' }, 'Hide parts of the page'), el('div', { class: 'ndcms-checks' }, ...hideBoxes)),
     ),
     section('Other attributes', customs.length > 0,
@@ -2486,6 +2489,7 @@ async function openSettings() {
       set('tags_title', tagsTitle.value.trim() || undefined);
       set('image', postImage.value() || undefined);
       set('redirect_from', redirectFrom.values());
+      set('extra_css', extraCss.values());
       set('draft', draft.checked ? true : undefined);
       set('icon', icon.value() || undefined);
       set('template', template.value.trim() || undefined);

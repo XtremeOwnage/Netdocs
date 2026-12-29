@@ -1,9 +1,10 @@
 // Pages list, page creation/move/delete, bulk tagging, and the full-page source editor.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { api, type FrontMatter, type Json, type PageDocument, type PageSummary } from '../shared/api';
+import { api, type FrontMatter, type Json, type PageDocument, type PageSummary, type StylesheetDocument } from '../shared/api';
 import { ChipInput, CodeEditor, Field, Loading, Modal, confirmAction, toast, toastError, useAction, useLoad } from './ui';
 import { openIconPicker, pageTemplates } from '../shared/pickers';
 import { navigate, useRoute } from './router';
+import { applyCssPreview } from './styles';
 
 type SortKey = 'title' | 'path' | 'tags' | 'date' | 'modified';
 
@@ -172,14 +173,14 @@ function BulkTagDialog(props: { pages: string[]; suggestions: string[]; onClose:
 
 // --- Full-page editor -----------------------------------------------------------------------------
 
-const knownKeys = ['title', 'description', 'tags', 'categories', 'date', 'draft', 'icon', 'template', 'hide'];
+const knownKeys = ['title', 'description', 'tags', 'categories', 'date', 'draft', 'icon', 'template', 'hide', 'extra_css'];
 
-type EditorMode = 'visual' | 'fields' | 'raw';
+type EditorMode = 'visual' | 'fields' | 'raw' | 'css';
 
 const savedMode = (): EditorMode => {
   try {
     const m = localStorage.getItem('ndcms-editor-mode');
-    return m === 'fields' || m === 'raw' ? m : 'visual';
+    return m === 'fields' || m === 'raw' || m === 'css' ? m : 'visual';
   } catch { return 'visual'; }
 };
 
@@ -193,6 +194,9 @@ export function PageEditorScreen(props: { path: string }) {
   const [tags, setTags] = useState<string[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [templates, setTemplates] = useState<string[]>([]);
+  const [stylesheets, setStylesheets] = useState<string[]>([]);
+  const [css, setCss] = useState<StylesheetDocument | null>(null);
+  const [cssText, setCssText] = useState('');
   const [visualDirty, setVisualDirty] = useState(false);
   const [frameKey, setFrameKey] = useState(0);
   const { busy, run } = useAction();
@@ -215,7 +219,12 @@ export function PageEditorScreen(props: { path: string }) {
     api.taxonomy('tags').then((t) => setTags(t.terms.map((x) => x.name))).catch(() => {});
     api.taxonomy('categories').then((t) => setCategories(t.terms.map((x) => x.name))).catch(() => {});
     void pageTemplates().then(setTemplates);
+    api.stylesheets().then((s) => setStylesheets(s.files.map((f) => f.path))).catch(() => {});
   }, []);
+
+  // The page's own stylesheet (page.css next to page.md), for the Page CSS view.
+  const loadCss = () => api.pageStylesheet(props.path).then((d) => { setCss(d); setCssText(d.text); }).catch(() => {});
+  useEffect(() => { void loadCss(); }, [props.path]);
 
   // A page created a moment ago has no URL until the site rebuilds: check again until it does.
   useEffect(() => {
@@ -259,7 +268,7 @@ export function PageEditorScreen(props: { path: string }) {
 
   // Live preview: the built page's own HTML, with its article replaced by the rendered draft.
   useEffect(() => {
-    if (!data || mode === 'visual') return;
+    if (!data || mode === 'visual' || mode === 'css') return;
     const handle = setTimeout(async () => {
       try {
         const source = mode === 'raw' ? splitRaw(raw) : { fm, body };
@@ -282,16 +291,25 @@ export function PageEditorScreen(props: { path: string }) {
     try { w.document$?.next(doc); } catch { /* optional */ }
   };
   useEffect(applyPreview, [previewHtml]);
+  const applyCss = () => { if (css) applyCssPreview(frame.current, css.path, mode === 'css' && cssText !== css.text ? cssText : null); };
+  useEffect(applyCss, [cssText, css, mode]);
 
   if (!data) return <Loading error={error} />;
 
   const sourceDirty = mode === 'raw' ? raw !== data.raw : mode === 'fields' && (body !== data.body || JSON.stringify(fm) !== JSON.stringify(data.frontMatter));
-  const dirty = mode === 'visual' ? visualDirty : sourceDirty;
+  const cssDirty = css !== null && cssText !== css.text;
+  const dirty = mode === 'visual' ? visualDirty : mode === 'css' ? cssDirty : sourceDirty;
 
   const save = async () => {
     if (mode === 'visual') {
       const w = visual.current?.contentWindow as unknown as { __netdocsCmsSave?: () => Promise<void> } | null;
       await w?.__netdocsCmsSave?.();
+      return;
+    }
+    if (mode === 'css') {
+      if (!css) return;
+      const saved = await run(() => api.saveStylesheet(css.path, css.hash, cssText), css.exists ? 'Saved' : `Created ${css.path}`);
+      if (saved) { setCss(saved); setCssText(saved.text); }
       return;
     }
     const doc = await run(() => (mode === 'raw' ? api.saveRaw(data.path, data.hash, raw) : api.savePage(data.path, data.hash, fm, body)), 'Saved');
@@ -305,8 +323,10 @@ export function PageEditorScreen(props: { path: string }) {
     const fresh = await api.page(data.path).catch(() => data);
     setData(fresh);
     setBody(fresh.body); setFm(structuredClone(fresh.frontMatter)); setRaw(fresh.raw);
+    if (css) setCssText(css.text);
     setVisualDirty(false);
     if (next === 'visual') setFrameKey((k) => k + 1);
+    if (next === 'css') setPreviewHtml(null);
     setMode(next);
   };
 
@@ -329,8 +349,9 @@ export function PageEditorScreen(props: { path: string }) {
             <button class={mode === 'visual' ? 'on' : ''} title="Edit the page as it looks on the site" onClick={() => void switchTo('visual')}>Visual</button>
             <button class={mode === 'fields' ? 'on' : ''} title="Settings fields plus the markdown body" onClick={() => void switchTo('fields')}>Fields + markdown</button>
             <button class={mode === 'raw' ? 'on' : ''} title="The whole file, front matter included" onClick={() => void switchTo('raw')}>Whole file</button>
+            <button class={mode === 'css' ? 'on' : ''} title={`Styles for this page only: ${css?.path ?? 'page.css'}, next to the page`} onClick={() => void switchTo('css')}>Page CSS{css?.exists ? ' •' : ''}</button>
           </div>
-          {mode !== 'visual' && <button class="btn" disabled={!dirty} onClick={() => { setBody(data.body); setFm(structuredClone(data.frontMatter)); setRaw(data.raw); }}>Revert</button>}
+          {mode !== 'visual' && <button class="btn" disabled={!dirty} onClick={() => { setBody(data.body); setFm(structuredClone(data.frontMatter)); setRaw(data.raw); if (css) setCssText(css.text); }}>Revert</button>}
           <button class="btn btn--primary" disabled={busy || !dirty} onClick={() => void save()}>Save</button>
           {data.url !== null && <a class="btn btn--ghost" href={'/' + data.url} target="_blank" rel="noopener" title="Open the page on the site in a new tab">View ↗</a>}
           <button class="btn btn--ghost" title="Load the file again from disk (drops unsaved edits)" onClick={() => {
@@ -338,6 +359,7 @@ export function PageEditorScreen(props: { path: string }) {
             setVisualDirty(false);
             setFrameKey((k) => k + 1);
             reload();
+            void loadCss();
           }}>⟳ Reload</button>
         </div>
       </header>
@@ -380,18 +402,33 @@ export function PageEditorScreen(props: { path: string }) {
                     }} /> Hide {h}</label>
                   ))}
                 </div>
+                <Field label="Extra stylesheets" hint="extra_css: docs-relative .css files that load on this page after the site-wide ones. Styles for this page only go in the Page CSS tab.">
+                  <ChipInput values={list('extra_css')} onChange={(v) => setKey('extra_css', v)} suggestions={stylesheets} placeholder="assets/css/landing.css" />
+                </Field>
                 <CustomAttributes fm={fm} onChange={setFm} />
               </details>
             )}
+            {mode === 'css' && css && (
+              <div class="card small">
+                <span class="mono">{css.path}</span> loads on this page only, after the site-wide stylesheets.
+                {!css.exists && ' The file is created when you save.'}
+                {css.exists && <> <button class="btn btn--small btn--danger" disabled={busy} onClick={async () => {
+                  if (!confirmAction(`Delete ${css.path}?`)) return;
+                  if (await run(() => api.deleteStylesheet(css.path), 'Deleted')) void loadCss();
+                }}>Delete file</button></>}
+              </div>
+            )}
             <div class="editor-code">
-              {mode === 'fields'
+              {mode === 'css'
+                ? <CodeEditor key="css" language="css" value={cssText} onChange={setCssText} onSave={() => void save()} />
+                : mode === 'fields'
                 ? <CodeEditor value={body} onChange={setBody} onSave={() => void save()} />
                 : <CodeEditor value={raw} onChange={setRaw} onSave={() => void save()} />}
             </div>
           </div>
           <div class="preview-pane">
             {data.url !== null
-              ? <iframe ref={frame} title="Preview" class="preview-frame" src={'/' + data.url + '?__cms=off'} onLoad={applyPreview} />
+              ? <iframe ref={frame} title="Preview" class="preview-frame" src={'/' + data.url + '?__cms=off'} onLoad={() => { applyPreview(); applyCss(); }} />
               : <div class="preview-plain md-typeset" dangerouslySetInnerHTML={{ __html: previewHtml ?? '' }} />}
           </div>
         </div>

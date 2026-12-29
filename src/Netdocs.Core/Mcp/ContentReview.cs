@@ -65,7 +65,9 @@ public static partial class ContentReview
             if (HtmlText().IsMatch(line))
                 Add("html-text", n, "HTML for headings, paragraphs, lists, links or images.", "Write markdown: `#` headings, blank-line paragraphs, `-` lists, `[text](page.md)`, `![alt](img.png){ width=\"400\" }`.");
             if (Style().IsMatch(line))
-                Add("inline-style", n, "Inline style attribute.", "Put styles in a stylesheet listed in `extraCss` and add classes with `{ .my-class }` (attr_list).");
+                Add("inline-style", n, "Inline style attribute.", "Add a class with `{ .my-class }` (attr_list) and style it in the page's own stylesheet (page.css next to page.md) or a site-wide one in `extraCss`.");
+            if (StyleBlock().IsMatch(line))
+                Add("html-style", n, "A <style> block in page content.", "Move the rules to the page's own stylesheet (page.css next to page.md), or a site-wide one in `extraCss`.");
             if (Script().IsMatch(line))
                 Add("html-script", n, "Script in page content.", "Put scripts in a file listed in `extraJavascript`.");
 
@@ -177,6 +179,9 @@ public static partial class ContentReview
 
     [GeneratedRegex(@"\sstyle\s*=\s*[""']", RegexOptions.IgnoreCase)]
     private static partial Regex Style();
+
+    [GeneratedRegex(@"<style[\s>]", RegexOptions.IgnoreCase)]
+    private static partial Regex StyleBlock();
 
     [GeneratedRegex(@"<script\b", RegexOptions.IgnoreCase)]
     private static partial Regex Script();

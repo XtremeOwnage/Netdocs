@@ -118,6 +118,13 @@ public static class AgentFiles
         5. Move pages with `move_page` (links and nav follow). Check each page with `review_page`; `update_page` also returns review findings.
         6. Finish with `check_site`: no broken links and no review findings left.
 
+        ## Custom CSS
+
+        - Every page: a `.css` file under `docs/` listed in `extraCss` in `{configFileName}` (`write_stylesheet` with `site_wide: true`).
+        - One page: a `.css` file next to the page with the same name (`docs/guide/setup.css` for `docs/guide/setup.md`). It loads only on that page (`write_stylesheet` with `page`).
+        - A few pages: list a shared file in each page's front matter, `extra_css: [assets/css/landing.css]` (docs-relative; `./` and `../` are page-relative).
+        - Page stylesheets load after site-wide ones. Target classes added with `{"{ .my-class }"}`. No inline `style=` or `<style>` blocks.
+
         Converting an existing site: `read_docs` topic `cms/ai-authoring`, or the `convert_site` prompt.
         Without the MCP server: `netdocs build --strict`, `netdocs serve` (http://localhost:8000).
 

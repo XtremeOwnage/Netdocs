@@ -8,6 +8,7 @@ import { indentWithTab } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import { json } from '@codemirror/lang-json';
 import { html } from '@codemirror/lang-html';
+import { css } from '@codemirror/lang-css';
 import { oneDark } from '@codemirror/theme-one-dark';
 
 const prefersDark = () => window.matchMedia?.('(prefers-color-scheme: dark)').matches;
@@ -17,7 +18,7 @@ const fromOutside = Annotation.define<boolean>();
 export function CodeEditor(props: {
   value: string;
   onChange: (value: string) => void;
-  language?: 'markdown' | 'json' | 'html';
+  language?: 'markdown' | 'json' | 'html' | 'css';
   onSave?: () => void;
   height?: string;
 }) {
@@ -30,7 +31,7 @@ export function CodeEditor(props: {
   const emitted = useRef<string[]>([]);
 
   useEffect(() => {
-    const lang: Extension = props.language === 'json' ? json() : props.language === 'html' ? html() : markdown();
+    const lang: Extension = props.language === 'json' ? json() : props.language === 'html' ? html() : props.language === 'css' ? css() : markdown();
     const extensions: Extension[] = [
       basicSetup,
       lang,

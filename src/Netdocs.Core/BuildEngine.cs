@@ -190,6 +190,10 @@ public sealed class BuildEngine(
         var templateEngine = CreateTemplateEngine(config, _log);
         site.State["asset_versioner"] = new AssetVersioner(ThemePaths.AssetsDir, config.AbsoluteDocsDir);
 
+        foreach (var page in site.Pages)
+            foreach (var missing in PageStylesheets.Missing(config, page))
+                _log.LogWarning("{Page}: extra_css '{Href}' not found in the docs folder", page.RelativePath, missing);
+
         var rendered = new ConcurrentBag<(string Path, string Html)>();
         var renderedPages = new ConcurrentBag<Validation.RenderedPage>();
         var minify = config.Optimize.MinifyHtml;

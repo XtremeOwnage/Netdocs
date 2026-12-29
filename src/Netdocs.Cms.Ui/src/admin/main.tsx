@@ -12,6 +12,7 @@ import { MediaScreen } from './media';
 import { GitScreen } from './git';
 import { SettingsScreen, TemplatesScreen, ThemeScreen } from './theme';
 import { PluginsScreen } from './plugins';
+import { StylesheetsScreen } from './styles';
 
 const sections = [
   { path: '/', label: 'Dashboard', icon: '◧' },
@@ -21,6 +22,7 @@ const sections = [
   { path: '/media', label: 'Media', icon: '🖼' },
   { path: '/git', label: 'Source control', icon: '⎇' },
   { path: '/theme', label: 'Theme', icon: '🎨' },
+  { path: '/styles', label: 'Stylesheets', icon: '#' },
   { path: '/templates', label: 'Templates', icon: '⟨⟩' },
   { path: '/plugins', label: 'Plugins', icon: '🧩' },
   { path: '/settings', label: 'Settings', icon: '⚙' },
@@ -73,6 +75,7 @@ function App() {
     case '/git': screen = <GitScreen key={rebuilds} />; break;
     case '/theme': screen = <ThemeScreen site={site.data} />; break;
     case '/plugins': screen = <PluginsScreen name={route.params.get('name')} />; break;
+    case '/styles': screen = <StylesheetsScreen key={rebuilds} path={route.params.get('path')} />; break;
     case '/templates': screen = <TemplatesScreen name={route.params.get('name')} />; break;
     case '/settings': screen = <SettingsScreen site={site.data} />; break;
     default: screen = <p>Not found. <a href="#/">Back to the dashboard</a></p>;

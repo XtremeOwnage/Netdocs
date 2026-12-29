@@ -5,7 +5,7 @@ using Netdocs.Core.Plugins;
 namespace Netdocs.Core.Cms;
 
 /// <summary>
-/// The CMS services for one site (pages, nav, media, taxonomy, plugins, settings) plus the
+/// The CMS services for one site (pages, nav, media, taxonomy, plugins, settings, stylesheets) plus the
 /// preview renderer and the URL map from the latest build. Shared by the CMS HTTP API and the
 /// MCP server.
 /// </summary>
@@ -37,6 +37,7 @@ public sealed class CmsSite
     public GitService Git { get; private set; } = null!;
     public TemplateService Templates { get; private set; } = null!;
     public PluginService Plugins { get; private set; } = null!;
+    public StylesheetService Stylesheets { get; private set; } = null!;
 
     /// <summary>Docs-relative source path (and page relative path) → built URL.</summary>
     public IReadOnlyDictionary<string, string> PathToUrl { get; private set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -64,6 +65,7 @@ public sealed class CmsSite
         Git = new GitService(Workspace);
         Templates = new TemplateService(Workspace);
         Plugins = new PluginService(Workspace);
+        Stylesheets = new StylesheetService(Workspace, Content);
     }
 
     /// <summary>Called after every build, with the config it used and the pages it produced.</summary>

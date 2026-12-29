@@ -331,6 +331,36 @@ public class CmsSiteTests : IDisposable
     }
 
     [Fact]
+    public void Page_stylesheet_follows_moves_and_deletes()
+    {
+        File.WriteAllText(_workspace.ResolveDocsPath("blog/post.css"), "h1{}");
+        _content.Move("blog/post.md", "articles/post.md");
+        Assert.False(File.Exists(_workspace.ResolveDocsPath("blog/post.css")));
+        Assert.True(File.Exists(_workspace.ResolveDocsPath("articles/post.css")));
+        _content.Delete("articles/post.md");
+        Assert.False(File.Exists(_workspace.ResolveDocsPath("articles/post.css")));
+    }
+
+    [Fact]
+    public void Site_wide_stylesheets_edit_extra_css_and_keep_comments()
+    {
+        var styles = new StylesheetService(_workspace, _content);
+        styles.Save("assets/site.css", null, "body{}", siteWide: true);
+        styles.Save("assets/print.css", null, "@media print{}", siteWide: true);
+        Assert.Equal(["assets/site.css", "assets/print.css"], styles.SiteWide());
+        Assert.Contains("// keep me", File.ReadAllText(_workspace.ConfigPath));
+        Assert.Equal(["assets/site.css", "assets/print.css"], Configuration.JsonConfigLoader.Load(_workspace.ConfigPath).ExtraCss);
+
+        styles.SetSiteWide("assets/site.css", false);
+        Assert.Equal(["assets/print.css"], styles.SiteWide());
+        styles.Delete("assets/print.css");
+        Assert.Empty(styles.SiteWide());
+        Assert.Throws<CmsConflictException>(() => styles.Save("assets/site.css", null, "x"));
+        Assert.Equal("blog/post.css", styles.PageStylesheetPath("blog/post.md"));
+        Assert.Equal("blog/post.md", styles.Read("blog/post.css").Page);
+    }
+
+    [Fact]
     public void Tag_tools_find_duplicates_and_merge_them()
     {
         var taxonomy = new TaxonomyService(_workspace, _content);

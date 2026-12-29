@@ -17,7 +17,7 @@ The editor works on **blocks**: a paragraph, a heading, a list, a callout, a set
 a code block, a card grid. Saving writes only the blocks you changed back into the Markdown file, so
 everything you didn't touch stays exactly as it was, down to the spacing.
 
-## Three ways to edit a page
+## Ways to edit a page
 
 The switch at the top of the page editor picks how you work. You can change it at any time.
 
@@ -26,6 +26,7 @@ The switch at the top of the page editor picks how you work. You can change it a
 | **Visual** | Writing and rearranging content on the rendered page. |
 | **Fields + markdown** | The page settings as a form, next to the page's Markdown. |
 | **Whole file** | The raw file, front matter included, in a code editor. |
+| **Page CSS** | The page's own stylesheet (`page.css` next to `page.md`) with a live preview. See [Custom CSS](../reference/custom-css.md). |
 
 ## Writing text
 

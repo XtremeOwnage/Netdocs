@@ -66,6 +66,10 @@ export interface MediaItem {
   references: number;
 }
 
+/** A .css file in the docs folder. siteWide: listed in extraCss. page: the page it belongs to (page.css next to page.md). pages: pages listing it in extra_css. */
+export interface StylesheetInfo { path: string; size: number; modified: string; siteWide: boolean; page: string | null; pages: string[] }
+export interface StylesheetDocument { path: string; exists: boolean; text: string; hash: string | null; siteWide: boolean; page: string | null }
+
 export interface WebpResult { from: string; to: string; oldSize: number; newSize: number; updatedPages: number; error: string | null }
 
 export interface GitFile { path: string; index: string; workTree: string; originalPath: string | null }
@@ -163,6 +167,13 @@ export const api = {
     request<PageDocument>('POST', '/page/create', { path, title, addToNav, frontMatter, body }),
   movePage: (from: string, to: string) => request<{ path: string; updatedPages: number; navUpdated: boolean }>('POST', '/page/move', { from, to }),
   deletePage: (path: string) => request<void>('POST', '/page/delete', { path }),
+  stylesheets: () => request<{ siteWide: string[]; files: StylesheetInfo[] }>('GET', '/styles'),
+  stylesheet: (path: string) => request<StylesheetDocument>('GET', '/styles/file' + q({ path })),
+  pageStylesheet: (page: string) => request<StylesheetDocument>('GET', '/styles/page' + q({ path: page })),
+  saveStylesheet: (path: string, hash: string | null, text: string, siteWide?: boolean) =>
+    request<StylesheetDocument>('POST', '/styles/file', { path, hash, text, siteWide }),
+  setSiteWide: (path: string, siteWide: boolean) => request<StylesheetDocument>('POST', '/styles/site-wide', { path, siteWide }),
+  deleteStylesheet: (path: string) => request<{ ok: boolean }>('POST', '/styles/delete', { path }),
   references: (path: string) => request<string[]>('GET', '/page/references' + q({ path })),
   blocks: (path: string) => request<{ page: PageDocument; blocks: RenderedBlock[]; generated: GeneratedInfo | null }>('GET', '/page/blocks' + q({ path })),
   saveBlocks: (path: string, hash: string | null, blocks: { keep?: number; source?: string }[], frontMatter: FrontMatter | null) =>

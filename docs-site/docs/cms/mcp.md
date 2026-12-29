@@ -144,6 +144,17 @@ Add `--read-only` to expose only the tools that do not write files.
 | `move_page` | Moves or renames a page and updates links to it and the nav. |
 | `delete_page` | Deletes a page and removes it from the nav. |
 
+### Stylesheets
+
+| Tool | Does |
+|---|---|
+| `list_stylesheets` | Lists `.css` files in the docs folder and where each loads: every page (`extraCss`), its own page, or pages that list it in `extra_css`. |
+| `read_stylesheet` | Reads a stylesheet by path, or a page's own stylesheet by page path. Returns the text and a hash. |
+| `write_stylesheet` | Creates or replaces a stylesheet. `page` writes the page's own stylesheet; `site_wide` adds it to or removes it from `extraCss`. |
+| `delete_stylesheet` | Deletes a stylesheet and its `extraCss` entry. |
+
+See [Custom CSS](../reference/custom-css.md).
+
 ### Rendering and checks
 
 | Tool | Does |

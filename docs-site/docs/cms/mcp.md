@@ -31,7 +31,7 @@ It writes the files AI clients read on their own:
 | `.mcp.json` | Claude Code and other clients that read a project `.mcp.json` | Registers `netdocs mcp` for the site. |
 | `.cursor/mcp.json` | Cursor | The same, in Cursor's project location. |
 | `.vscode/mcp.json` | VS Code | The same, in VS Code's format. |
-| `AGENTS.md` | Codex, Copilot, Cursor and other agents | Says the folder is a Netdocs site, to use the MCP tools and built-in blocks instead of raw HTML, and how to preview and check. |
+| `AGENTS.md` | Codex, Copilot, Cursor and other agents | First steps and the [feature map](ai-authoring.md#feature-map): which built-in to use for each need instead of HTML, template overrides or hand-built menus. |
 | `CLAUDE.md` | Claude Code | `@AGENTS.md`, which loads `AGENTS.md`. |
 
 Existing files are kept. The `netdocs` server entry is added to a JSON file that lacks it, and the
@@ -100,6 +100,23 @@ Add `--read-only` to expose only the tools that do not write files.
 | `search_icons` | Icon shortcodes such as `:material-rocket-launch:` from the bundled icon sets. |
 | `read_docs` | The Netdocs reference, plugin and CMS pages, bundled with the executable. |
 
+### Review
+
+| Tool | Does |
+|---|---|
+| `review_page` | Lists hand-built HTML in a page that has a built-in, and grid markup the visual editor cannot parse. Each finding names the fix. |
+| `review_site` | Reviews every page, plus the nav, template overrides, hand-built menus, and plugins the content needs. |
+
+`create_page` and `update_page` return the same findings for the saved page. See
+[Working with AI agents](ai-authoring.md) for the rules and the feature map.
+
+### Prompts
+
+| Prompt | Does |
+|---|---|
+| `convert_site` | Steps for moving an existing site onto Netdocs with built-in features. |
+| `author_page` | Steps for writing one page with built-in blocks. |
+
 ### Pages
 
 | Tool | Does |
@@ -117,7 +134,7 @@ Add `--read-only` to expose only the tools that do not write files.
 | Tool | Does |
 |---|---|
 | `render_page` | Renders saved or unsaved markdown with the site's pipeline and plugins. Returns the HTML and relative links or images that point at missing files. |
-| `check_site` | Builds the whole site into a temp folder with link and anchor [validation](../reference/validation.md) on, and returns the warnings and errors. Optional orphan-page and unused-image checks. The site's output folder is not touched. |
+| `check_site` | Builds the whole site into a temp folder with link and anchor [validation](../reference/validation.md) on, and returns the warnings, errors and `review_site` findings. Optional orphan-page and unused-image checks. The site's output folder is not touched. |
 
 ### Site
 

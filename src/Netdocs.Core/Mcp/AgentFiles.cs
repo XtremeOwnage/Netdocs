@@ -88,16 +88,24 @@ public static class AgentFiles
         {Marker}
         # Netdocs site
 
-        This folder is a [Netdocs](https://github.com/XtremeOwnage/Netdocs) documentation site. Config: `{configFileName}`.
-        Pages are markdown under the folder set by `docsDir` (default `docs/`).
+        This folder is a [Netdocs](https://github.com/XtremeOwnage/Netdocs) documentation site (Material for MkDocs style). Config: `{configFileName}` (JSONC; keep comments). Pages are markdown under `docsDir` (default `docs/`).
 
-        - Use the `netdocs` MCP server (`netdocs mcp`) when it is available. It is registered in `.mcp.json`, `.cursor/mcp.json` and `.vscode/mcp.json`.
-        - Before writing markup, call `list_blocks` and `read_docs`. Use the built-in syntax (admonitions, content tabs, grids, cards, icon shortcodes, plugin blocks) instead of raw HTML.
-        - Use `search_icons` for icon shortcodes such as `:material-rocket-launch:`.
-        - Rename or move pages with `move_page` so links and the nav are updated.
-        - Preview with `render_page`. Run `check_site` after changes to find broken links and anchors.
-        - Without the MCP server: `netdocs build --strict` builds and fails on warnings; `netdocs serve` previews at http://localhost:8000.
-        - Nav, plugins and theme settings live in `{configFileName}` under `Netdocs`. It is JSONC; keep comments.
+        Use the built-in features below instead of HTML, custom templates or hand-built menus. Turn on a plugin or theme feature rather than imitating it.
 
+        ## First steps
+
+        1. Use the `netdocs` MCP server when available (registered in `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`; command `netdocs mcp`).
+        2. Before editing: `get_site` (settings, enabled and available plugins), `get_nav`, `list_blocks`.
+        3. Set the menu with `set_nav`. Enable plugins with `save_plugin` and theme options with `update_settings`.
+        4. Write pages in markdown with the blocks from `list_blocks`. `read_docs` has the full syntax reference.
+        5. Move pages with `move_page` (links and nav follow). Check each page with `review_page`; `update_page` also returns review findings.
+        6. Finish with `check_site`: no broken links and no review findings left.
+
+        Converting an existing site: `read_docs` topic `cms/ai-authoring`, or the `convert_site` prompt.
+        Without the MCP server: `netdocs build --strict`, `netdocs serve` (http://localhost:8000).
+
+        ## Feature map
+
+        {FeatureMap.Table}
         """;
 }

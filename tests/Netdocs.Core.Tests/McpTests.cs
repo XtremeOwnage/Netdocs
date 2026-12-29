@@ -244,7 +244,9 @@ public sealed partial class McpTests : IDisposable
         Assert.Equal("mcp", mcp["mcpServers"]!["netdocs"]!["args"]![0]!.GetValue<string>());
         Assert.Contains("${workspaceFolder}/appsettings.json", File.ReadAllText(Path.Combine(_root, ".vscode", "mcp.json")));
         Assert.NotNull(JsonNode.Parse(File.ReadAllText(Path.Combine(_root, ".cursor", "mcp.json")))!["mcpServers"]!["netdocs"]);
-        Assert.Contains("list_blocks", File.ReadAllText(Path.Combine(_root, "AGENTS.md")));
+        var agents = File.ReadAllText(Path.Combine(_root, "AGENTS.md"));
+        Assert.Contains("list_blocks", agents);
+        Assert.Contains("| Collapsible / FAQ |", agents);
         Assert.Equal("@AGENTS.md\n", File.ReadAllText(Path.Combine(_root, "CLAUDE.md")));
 
         var second = AgentFiles.Write(_root, "appsettings.json", force: false);
@@ -268,6 +270,71 @@ public sealed partial class McpTests : IDisposable
         var agents = File.ReadAllText(Path.Combine(_root, "AGENTS.md"));
         Assert.StartsWith("# My rules\n\nBe brief.\n\n" + AgentFiles.Marker, agents);
         Assert.Equal("Project notes.\n\n@AGENTS.md\n", File.ReadAllText(Path.Combine(_root, "CLAUDE.md")));
+    }
+
+    [Fact]
+    public void Review_flags_hand_built_html_and_editor_breaking_grids()
+    {
+        var body = """
+            # Page
+
+            <details><summary>Q</summary>A</details>
+
+            <div class="note">Careful</div>
+
+            <div class="grid cards ch-cards" markdown>
+            - one
+            </div>
+
+            ```html
+            <table><tr><td>in a code block</td></tr></table>
+            ```
+            """;
+        var rules = ContentReview.ReviewPage("p.md", body).Select(f => f.Rule).ToList();
+        Assert.Contains("html-details", rules);
+        Assert.Contains("html-callout", rules);
+        Assert.Contains("grid-class", rules);
+        Assert.Contains("wrapper-blank-lines", rules);
+        Assert.DoesNotContain("html-table", rules);
+        Assert.DoesNotContain("no-title", rules);
+
+        var clean = "# Page\n\n!!! note\n\n    Hi\n\n<div class=\"grid cards\" markdown>\n\n- one\n\n</div>\n";
+        Assert.Empty(ContentReview.ReviewPage("p.md", clean));
+
+        var html = string.Join("\n", Enumerable.Range(0, 10).Select(i => $"<p>Line {i}</p>"));
+        Assert.Equal("mostly-html", ContentReview.ReviewPage("p.md", html)[0].Rule);
+    }
+
+    [Fact]
+    public async Task Saves_return_review_findings_and_review_site_checks_the_nav()
+    {
+        var server = Server();
+        var (saved, text, isError) = await Call(server, "create_page", new JsonObject { ["path"] = "extra.md", ["title"] = "Extra", ["body"] = "# Extra\n\n<table><tr><td>x</td></tr></table>\n" });
+        Assert.False(isError, text);
+        Assert.Equal("extra.md", saved!["page"]!["path"]!.GetValue<string>());
+        Assert.Contains(saved["review"]!.AsArray(), f => f!["rule"]!.GetValue<string>() == "html-table");
+
+        var site = (await Call(server, "review_site")).Value!.AsArray();
+        Assert.Contains(site, f => f!["rule"]!.GetValue<string>() == "not-in-nav");
+        Assert.Contains(site, f => f!["rule"]!.GetValue<string>() == "plugin-search");
+
+        var info = (await Call(server, "get_site")).Value!;
+        Assert.Contains(info["availablePlugins"]!.AsArray(), p => p!["name"]!.GetValue<string>() == "tags" && p["useWhen"] is not null);
+    }
+
+    [Fact]
+    public async Task Prompts_are_listed_and_rendered()
+    {
+        var server = Server();
+        var init = await Send(server, "initialize", new JsonObject());
+        Assert.NotNull(init["result"]!["capabilities"]!["prompts"]);
+        Assert.Contains("Feature map", init["result"]!["instructions"]!.GetValue<string>());
+        var list = (await Send(server, "prompts/list"))["result"]!["prompts"]!.AsArray();
+        Assert.Contains(list, p => p!["name"]!.GetValue<string>() == "convert_site");
+        var got = await Send(server, "prompts/get", new JsonObject { ["name"] = "convert_site", ["arguments"] = new JsonObject { ["source"] = "https://example.com" } });
+        Assert.Contains("https://example.com", got["result"]!["messages"]![0]!["content"]!["text"]!.GetValue<string>());
+        var missing = await Send(server, "prompts/get", new JsonObject { ["name"] = "author_page" });
+        Assert.Equal(-32602, missing["error"]!["code"]!.GetValue<int>());
     }
 
     [GeneratedRegex(@"\{ id: '([^']+)'")]

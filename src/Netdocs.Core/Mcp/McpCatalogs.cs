@@ -91,3 +91,55 @@ public static partial class DocsCatalog
     [GeneratedRegex(@"^#\s+(.+)$", RegexOptions.Multiline)]
     private static partial Regex Heading();
 }
+
+/// <summary>What each built-in feature is for, written for AI clients.</summary>
+public static class FeatureMap
+{
+    /// <summary>One line per built-in plugin: when to turn it on.</summary>
+    public static readonly IReadOnlyDictionary<string, string> PluginUseWhen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["abbreviations"] = "Hover definitions for terms (HTML, CSS) from a shared list.",
+        ["arithmatex"] = "LaTeX math ($...$, $$...$$).",
+        ["b64"] = "Pages that must be self-contained (images embedded as data: URIs).",
+        ["blog"] = "Dated posts: index, categories, archive and author pages.",
+        ["calculator"] = "Interactive calculators in ```calc blocks.",
+        ["file-filter"] = "Keeping labelled or listed pages out of production builds.",
+        ["git-revision-date-localized"] = "Showing each page's last-updated date from git.",
+        ["glightbox"] = "Click-to-zoom images and galleries.",
+        ["imported-docs"] = "Pulling docs from other git repos or S3.",
+        ["link-notes"] = "Notes (e.g. affiliate disclosures) on links that match rules.",
+        ["macros"] = "Variables and macros in page text.",
+        ["meta"] = "Front-matter defaults for every page in a folder (.meta.yml).",
+        ["redirects"] = "Old or short URLs that must keep working after pages move.",
+        ["rss"] = "RSS/Atom feed of blog posts (needs blog).",
+        ["search"] = "The search box. On for almost every site.",
+        ["snippets"] = "Including shared files into pages with --8<--.",
+        ["social"] = "Open Graph images for link previews.",
+        ["table-reader"] = "Tables from CSV/Excel/JSON files.",
+        ["tags"] = "Page tags with a tag index page.",
+        ["template"] = "Generating pages or blocks from data with templates.",
+        ["timeline"] = "Project timelines with computed dates in ```timeline blocks.",
+        ["typeset"] = "Smart quotes, dashes and ellipses.",
+        ["versioning"] = "A version selector for multi-version docs.",
+    };
+
+    /// <summary>Need → Netdocs feature. Shared by AGENTS.md and the MCP instructions.</summary>
+    public const string Table = """
+        | Need | Use | Not |
+        |---|---|---|
+        | Site menu, sections, page order | `nav` in the config (get_nav / set_nav); theme features `navigation.tabs`, `navigation.sections`, `navigation.indexes` | A hand-built menu, `extra.*` menu keys, template overrides |
+        | Callout, note, warning | `!!! note "Title"` (types: note, abstract, info, tip, success, question, warning, failure, danger, bug, example, quote) | `<div class="note">` |
+        | Collapsible / FAQ | `??? question "Q"` (closed), `???+` (open) | `<details>` |
+        | Tabs | `=== "Tab"` blocks | Tab markup, JS |
+        | Columns, feature boxes, link panels | `<div class="grid" markdown>` / `<div class="grid cards" markdown>`, class exactly as shown, blank lines inside | Extra classes on the wrapper, flex/CSS grid HTML |
+        | Button | `[Label](page.md){ .md-button .md-button--primary }` | `<a class="btn">`, `<button>` |
+        | Icon | `:material-name:` shortcodes (search_icons) | Inline `<svg>` |
+        | Image size, caption, zoom | `![alt](img.webp){ width="400" }`, `^^^` figure, glightbox plugin | `<img style=...>` |
+        | Table | Pipe tables; table-reader plugin for data files | `<table>` |
+        | Diagram | ```mermaid block | Images of diagrams, `<div class="mermaid">` |
+        | Code | Fences with `title="file.py"`, `linenums="1"`, `hl_lines="2"` | `<pre>` |
+        | Posts, tags, feeds, old URLs | blog, tags, rss, redirects plugins (save_plugin) | Hand-made index pages |
+        | Colors, fonts, logo, dark mode | Theme settings: palette, font, logo, favicon (update_settings) | Overriding main.html |
+        | Custom look | `extraCss` stylesheet plus `{ .class }` attributes | Inline styles, replacing templates |
+        """;
+}

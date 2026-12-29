@@ -15,11 +15,19 @@ public sealed record McpTool(
     bool Destructive,
     Func<JsonObject, CancellationToken, Task<object?>> Handler);
 
-/// <summary>Supplies the tools and the instructions sent on <c>initialize</c>.</summary>
+/// <summary>An argument of an <see cref="McpPrompt"/>.</summary>
+public sealed record McpPromptArgument(string Name, string Description, bool Required);
+
+/// <summary>A prompt template the client can offer the user (e.g. as a slash command).</summary>
+public sealed record McpPrompt(string Name, string Title, string Description, IReadOnlyList<McpPromptArgument> Arguments,
+    Func<IReadOnlyDictionary<string, string>, string> Render);
+
+/// <summary>Supplies the tools, prompts and the instructions sent on <c>initialize</c>.</summary>
 public interface IMcpToolProvider
 {
     string Instructions { get; }
     IReadOnlyList<McpTool> Tools { get; }
+    IReadOnlyList<McpPrompt> Prompts => [];
 }
 
 /// <summary>Bad tool arguments. Returned to the client as a tool error.</summary>
@@ -90,6 +98,8 @@ public sealed class McpServer(IMcpToolProvider provider, ILoggerFactory loggerFa
                 "ping" => new JsonObject(),
                 "tools/list" => ListTools(),
                 "tools/call" => await CallToolAsync(parameters, ct),
+                "prompts/list" => ListPrompts(),
+                "prompts/get" => GetPrompt(parameters),
                 _ when method.StartsWith("notifications/", StringComparison.Ordinal) => null,
                 _ => throw new McpProtocolException(-32601, $"Method not found: {method}"),
             };
@@ -114,7 +124,11 @@ public sealed class McpServer(IMcpToolProvider provider, ILoggerFactory loggerFa
         return new JsonObject
         {
             ["protocolVersion"] = version,
-            ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
+            ["capabilities"] = new JsonObject
+            {
+                ["tools"] = new JsonObject { ["listChanged"] = false },
+                ["prompts"] = new JsonObject { ["listChanged"] = false },
+            },
             ["serverInfo"] = new JsonObject { ["name"] = "netdocs", ["title"] = "Netdocs", ["version"] = Version },
             ["instructions"] = provider.Instructions,
         };
@@ -142,6 +156,48 @@ public sealed class McpServer(IMcpToolProvider provider, ILoggerFactory loggerFa
             });
         }
         return new JsonObject { ["tools"] = tools };
+    }
+
+    private JsonObject ListPrompts()
+    {
+        var prompts = new JsonArray();
+        foreach (var p in provider.Prompts)
+        {
+            prompts.Add(new JsonObject
+            {
+                ["name"] = p.Name,
+                ["title"] = p.Title,
+                ["description"] = p.Description,
+                ["arguments"] = new JsonArray([.. p.Arguments.Select(a => (JsonNode)new JsonObject
+                {
+                    ["name"] = a.Name,
+                    ["description"] = a.Description,
+                    ["required"] = a.Required,
+                })]),
+            });
+        }
+        return new JsonObject { ["prompts"] = prompts };
+    }
+
+    private JsonObject GetPrompt(JsonObject parameters)
+    {
+        var name = parameters["name"]?.ToString() ?? throw new McpProtocolException(-32602, "Missing prompt name.");
+        var prompt = provider.Prompts.FirstOrDefault(p => p.Name == name) ?? throw new McpProtocolException(-32602, $"Unknown prompt: {name}");
+        var args = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (parameters["arguments"] is JsonObject given)
+            foreach (var (key, value) in given)
+                if (value is not null) args[key] = value.ToString();
+        foreach (var a in prompt.Arguments.Where(a => a.Required && !args.ContainsKey(a.Name)))
+            throw new McpProtocolException(-32602, $"Missing argument: {a.Name}");
+        return new JsonObject
+        {
+            ["description"] = prompt.Description,
+            ["messages"] = new JsonArray(new JsonObject
+            {
+                ["role"] = "user",
+                ["content"] = new JsonObject { ["type"] = "text", ["text"] = prompt.Render(args) },
+            }),
+        };
     }
 
     private async Task<JsonObject> CallToolAsync(JsonObject parameters, CancellationToken ct)

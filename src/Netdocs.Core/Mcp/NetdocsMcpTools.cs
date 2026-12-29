@@ -33,22 +33,38 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
         Tools = tools;
         Instructions = $"""
             Netdocs site '{site.Workspace.Config.SiteName}'. Pages are markdown files under the docs folder; paths are docs-relative (e.g. "guide/setup.md").
-            Before writing markup, call list_blocks and read_docs for the built-in syntax (admonitions, tabs, grids, cards, icons, plugin blocks) instead of raw HTML.
-            read_page returns a hash; pass it to update_page so a change made elsewhere is not overwritten.
-            Use move_page to rename or move pages: it updates links and the nav. Use render_page to preview a page and list its broken links, and check_site for a full build with link and anchor checks.
-            Git operations are not available.
+            Use Netdocs' built-in features instead of raw HTML, template overrides or hand-built menus, and turn on a plugin or theme feature rather than imitating it.
+            First steps: get_site (settings, enabled and available plugins), get_nav, list_blocks. Set the menu with set_nav; enable plugins with save_plugin and theme options with update_settings. read_docs has the full syntax reference.
+            read_page returns a hash; pass it to update_page so a change made elsewhere is not overwritten. create_page and update_page return review findings for the page: fix them.
+            Use move_page to rename or move pages (links and nav follow). Use render_page to preview, review_page / review_site to find hand-built HTML, and check_site at the end for broken links, anchors and remaining findings.
+            Converting an existing site: the convert_site prompt or read_docs cms/ai-authoring. Git operations are not available.
+
+            Feature map:
+            {FeatureMap.Table}
             """;
+        Prompts =
+        [
+            new McpPrompt("convert_site", "Convert a site to Netdocs",
+                "Steps for moving an existing site (HTML, another generator, a folder of documents) onto this Netdocs site using built-in features.",
+                [new McpPromptArgument("source", "Where the existing site is: a URL, folder or description.", false)],
+                a => ConvertPrompt(a.GetValueOrDefault("source"))),
+            new McpPrompt("author_page", "Write a Netdocs page",
+                "Steps for writing or rewriting one page with built-in blocks.",
+                [new McpPromptArgument("path", "Docs-relative path of the page.", true), new McpPromptArgument("topic", "What the page is about.", false)],
+                a => AuthorPrompt(a.GetValueOrDefault("path") ?? "page.md", a.GetValueOrDefault("topic"))),
+        ];
     }
 
     public string Instructions { get; }
     public IReadOnlyList<McpTool> Tools { get; }
+    public IReadOnlyList<McpPrompt> Prompts { get; }
 
     // --- Read tools ---------------------------------------------------------------------------
 
     private IEnumerable<McpTool> ReadTools()
     {
         yield return Tool("get_site", "Site overview",
-            "Site name, folders, config file, theme settings, enabled markdown extensions, configured plugins, and the theme features and palette colors Netdocs supports.",
+            "Site name, folders, config file, theme settings, enabled markdown extensions, configured plugins, plugins that are available but not enabled (with when to use each), and the theme features and palette colors Netdocs supports. Call this before editing.",
             Schema(), true, false, (_, _) => Task.FromResult<object?>(new
             {
                 siteName = _site.Workspace.Config.SiteName,
@@ -57,7 +73,8 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
                 configFile = _site.Workspace.ConfigPath,
                 settings = _site.Templates.ReadSettings(),
                 markdownExtensions = _site.Workspace.Config.MarkdownExtensions.Keys.Order(StringComparer.Ordinal),
-                plugins = _site.Plugins.List().Select(p => new { p.Name, p.Enabled }),
+                plugins = _site.Plugins.List().Select(p => new { p.Name, p.Enabled, useWhen = FeatureMap.PluginUseWhen.GetValueOrDefault(p.Name) }),
+                availablePlugins = AvailablePlugins(),
                 themeFeatures = TemplateService.KnownFeatures,
                 paletteColors = TemplateService.Colors,
                 settingKeys = TemplateService.SiteKeys,
@@ -155,7 +172,7 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
             });
 
         yield return Tool("check_site", "Check site",
-            "Builds the whole site into a temporary folder (the site's output folder is not touched) with link and anchor validation on, and returns the warnings and errors. Slower than render_page.",
+            "Builds the whole site into a temporary folder (the site's output folder is not touched) with link and anchor validation on, and returns the warnings, errors and review_site findings. 'ok' is true only when all are empty. Slower than render_page.",
             Schema(("orphan_pages", Bool("Also report pages not reachable from the nav (default false)."), false),
                    ("unused_images", Bool("Also report images no page references (default false)."), false)),
             true, false, async (a, ct) =>
@@ -174,15 +191,32 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
                     _stale = false;
                 }
                 var problems = result.Messages.Where(m => !m.Message.StartsWith("Validation found", StringComparison.Ordinal)).ToList();
+                var review = ReviewAll();
                 return new
                 {
-                    ok = result.Site is not null && problems.Count == 0,
+                    ok = result.Site is not null && problems.Count == 0 && review.Count == 0,
                     pages = result.Site?.Pages.Count ?? 0,
                     seconds = Math.Round(result.Elapsed.TotalSeconds, 1),
                     errors = problems.Where(m => m.Level == "error").Select(m => m.Message),
                     warnings = problems.Where(m => m.Level == "warning").Select(m => m.Message),
+                    review,
                 };
             });
+
+        yield return Tool("review_page", "Review page",
+            "Finds hand-built HTML and structures in a page that have a Netdocs built-in (admonitions, collapsibles, tabs, grids, cards, buttons, icons, tables, Mermaid) and grid markup the visual editor cannot parse. Each finding names the fix. Pass body to review unsaved content.",
+            Schema(("path", Str("Docs-relative path."), true), ("body", Str("Markdown to review instead of the saved page."), false)),
+            true, false, (a, _) =>
+            {
+                var path = ReqStr(a, "path");
+                if (OptStr(a, "body") is { } body) return Task.FromResult<object?>(ContentReview.ReviewPage(path, body));
+                var doc = _site.Content.Read(path);
+                return Task.FromResult<object?>(ContentReview.ReviewPage(doc.Path, doc.Body, doc.FrontMatter));
+            });
+
+        yield return Tool("review_site", "Review site",
+            "Reviews every page (as review_page) plus the site: nav not set or missing pages, overridden main/base templates, hand-built menus in extra, and plugins the content needs but that are off. Fast; no build.",
+            Schema(), true, false, (_, _) => Task.FromResult<object?>(ReviewAll()));
 
         yield return Tool("get_nav", "Get navigation",
             "The nav tree from appsettings.json. Each entry has 'path' (a page) or 'title' with 'children' (a section); entries may carry 'icon'. Empty means the nav is built from the folder structure.",
@@ -214,16 +248,16 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
     private IEnumerable<McpTool> WriteTools()
     {
         yield return Tool("create_page", "Create page",
-            "Creates a markdown page. Fails if the file exists.",
+            "Creates a markdown page. Fails if the file exists. Returns the page and review findings (hand-built HTML that has a built-in); fix them.",
             Schema(("path", Str("Docs-relative path, e.g. 'guide/new-page.md'."), true),
                    ("title", Str("Page title. Written to front matter and as the first heading when no body is given."), false),
                    ("front_matter", Obj("Front matter keys."), false),
                    ("body", Str("Markdown body."), false),
                    ("add_to_nav", Bool("Append the page to the nav when the site has an explicit nav (default false)."), false)),
-            false, false, Write((a, _) => _site.Content.Create(ReqStr(a, "path"), OptStr(a, "title"), OptPlain(a, "front_matter"), OptStr(a, "body"), OptBool(a, "add_to_nav") ?? false)));
+            false, false, Write((a, _) => WithReview(_site.Content.Create(ReqStr(a, "path"), OptStr(a, "title"), OptPlain(a, "front_matter"), OptStr(a, "body"), OptBool(a, "add_to_nav") ?? false))));
 
         yield return Tool("update_page", "Update page",
-            "Saves a page. Give 'raw' to replace the whole file, or 'front_matter' and/or 'body' (each replaces that part; omitted parts are kept). Unchanged front matter keeps its formatting and comments.",
+            "Saves a page. Give 'raw' to replace the whole file, or 'front_matter' and/or 'body' (each replaces that part; omitted parts are kept). Unchanged front matter keeps its formatting and comments. Returns the page and review findings; fix them.",
             Schema(("path", Str("Docs-relative path."), true),
                    ("hash", Str("Hash from read_page. The save is refused if the file changed since."), false),
                    ("front_matter", Obj("Complete front matter to write."), false),
@@ -236,12 +270,12 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
                 if (OptStr(a, "raw") is { } raw)
                 {
                     if (a.ContainsKey("body") || a.ContainsKey("front_matter")) throw new McpArgumentException("Give either 'raw' or 'front_matter'/'body', not both.");
-                    return _site.Content.SaveRaw(path, hash, raw);
+                    return WithReview(_site.Content.SaveRaw(path, hash, raw));
                 }
                 var fm = OptPlain(a, "front_matter");
                 var body = OptStr(a, "body");
                 if (fm is null && body is null) throw new McpArgumentException("Nothing to save: give 'raw', 'front_matter' or 'body'.");
-                return _site.Content.Save(path, hash, fm, body);
+                return WithReview(_site.Content.Save(path, hash, fm, body));
             }));
 
         yield return Tool("move_page", "Move page",
@@ -378,6 +412,56 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
             _stale = true;
             return result;
         };
+
+    private static object WithReview(PageDocument page) => new { page, review = ContentReview.ReviewPage(page.Path, page.Body, page.FrontMatter) };
+
+    private List<ReviewFinding> ReviewAll()
+    {
+        var findings = new List<ReviewFinding>(ContentReview.ReviewSite(_site));
+        foreach (var path in _site.Content.AllPagePaths().Order(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var doc = _site.Content.Read(path);
+                findings.AddRange(ContentReview.ReviewPage(doc.Path, doc.Body, doc.FrontMatter));
+            }
+            catch (CmsException) { /* unreadable page: skipped */ }
+        }
+        return findings;
+    }
+
+    private object AvailablePlugins()
+    {
+        var configured = _site.Plugins.List();
+        return _site.Registry.Entries.GroupBy(e => e.Value)
+            .Select(g => g.Select(e => e.Key).OrderBy(n => n.Contains('/') || n.Contains('.')).ThenBy(n => n.Length).First())
+            .Where(name => !configured.Any(c => c.Enabled && c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            .Order(StringComparer.Ordinal)
+            .Select(name => new { name, useWhen = FeatureMap.PluginUseWhen.GetValueOrDefault(name), docs = DocsTopicFor(name) });
+    }
+
+    private static string ConvertPrompt(string? source) => $"""
+        Convert {(string.IsNullOrWhiteSpace(source) ? "the existing site" : source)} into this Netdocs site using built-in features, not raw HTML or template overrides.
+
+        1. Inventory: call get_site, get_nav, list_plugins and list_blocks. Read read_docs cms/ai-authoring.
+        2. Map the source: list its pages, menu structure and each recurring element (callouts, FAQs, tabs, columns, cards, buttons, galleries, tables, diagrams, posts, tags). Match each to the feature map below. Note anything with no built-in and ask before working around it.
+        3. Configure first: set_nav for the menu and page order; save_plugin for needed plugins (blog, tags, search, redirects, glightbox, social...); update_settings for name, logo, palette, fonts and theme features. Put remaining look-and-feel in an extraCss stylesheet, not template overrides.
+        4. Pages: create_page / update_page in markdown with list_blocks syntax. Fix every review finding these return. Use search_icons for icons. Convert images with convert_images_to_webp.
+        5. Check: review_site, then check_site, until both report nothing.
+
+        {FeatureMap.Table}
+        """;
+
+    private static string AuthorPrompt(string path, string? topic) => $"""
+        Write the Netdocs page {path}{(string.IsNullOrWhiteSpace(topic) ? "" : " about " + topic)}.
+
+        1. Call list_blocks and get_site. Use those blocks (admonitions, tabs, grids, cards, buttons, icon shortcodes, Mermaid, code titles) instead of HTML.
+        2. Save with create_page or update_page, then fix every review finding in the response.
+        3. Add the page to the nav with set_nav if it should be in the menu.
+        4. Preview with render_page and fix any broken links it lists.
+
+        {FeatureMap.Table}
+        """;
 
     private string PagePath(JsonObject a)
     {

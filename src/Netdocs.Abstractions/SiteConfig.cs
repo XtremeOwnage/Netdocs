@@ -63,6 +63,9 @@ public sealed class SiteConfig
     /// <summary>Optional build-time validation (internal links, anchors, orphaned files).</summary>
     public ValidationConfig Validation { get; set; } = new();
 
+    /// <summary>MCP server for AI clients (<c>netdocs mcp</c>, and <c>/__mcp</c> under <c>netdocs serve</c>).</summary>
+    public McpConfig Mcp { get; set; } = new();
+
     /// <summary>Optional federated documentation imports (push/pull external repos).</summary>
     public ImportedDocsConfig ImportedDocs { get; set; } = new();
 
@@ -258,6 +261,16 @@ public sealed class ValidationConfig
 
     /// <summary>Warn about markdown pages that are not reachable from the navigation tree.</summary>
     public bool OrphanPages { get; set; }
+}
+
+/// <summary>MCP server settings.</summary>
+public sealed class McpConfig
+{
+    /// <summary>Off refuses <c>netdocs mcp</c> and leaves <c>/__mcp</c> out of <c>netdocs serve</c>.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Expose only the tools that do not write files.</summary>
+    public bool ReadOnly { get; set; }
 }
 
 /// <summary>An authored navigation entry: either a link to a page or a titled section.</summary>

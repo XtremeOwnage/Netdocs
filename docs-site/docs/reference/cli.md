@@ -4,7 +4,7 @@ title: CLI reference
 
 # CLI reference
 
-The `netdocs` executable exposes these commands: `build`, `profile`, `serve`, `watch`, `new`, `import`, and `export`.
+The `netdocs` executable exposes these commands: `build`, `profile`, `serve`, `watch`, `mcp`, `new`, `import`, and `export`.
 
 ```text
 netdocs - static site generator
@@ -14,6 +14,8 @@ Usage:
   netdocs profile [options]   Build once and print a per-phase/plugin timing tree
   netdocs serve [options]     Serve with live reload
   netdocs watch [options]     Publish daemon: poll a git remote and rebuild on push
+  netdocs mcp [options]       MCP server on stdin/stdout for AI clients
+  netdocs mcp init [--force]  Write .mcp.json, .cursor/mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md for AI clients
   netdocs new [path]           Scaffold an annotated appsettings.json
   netdocs import [mkdocs.yml]  Convert an mkdocs.yml to appsettings.json
   netdocs export <file.md>     Render one page to PDF/PNG/WebP (see 'netdocs export --help')
@@ -25,8 +27,10 @@ Usage:
 |---|---|
 | `netdocs build` | Build the site to the configured output dir (`siteDir`). |
 | `netdocs profile` | Build once (cache-bypassed) and print a tree of where build time is spent. |
-| `netdocs serve` | Kestrel dev server with file-watch rebuilds + WebSocket live reload, and the [local CMS](../cms/index.md) at `/__cms/`. |
+| `netdocs serve` | Kestrel dev server with file-watch rebuilds + WebSocket live reload, the [local CMS](../cms/index.md) at `/__cms/`, and the [MCP endpoint](../cms/mcp.md) at `/__mcp`. |
 | `netdocs watch` | Long-running publish daemon: polls a git remote and rebuilds when the tracked branch advances. |
+| `netdocs mcp` | [MCP server](../cms/mcp.md) on stdin/stdout, for AI clients. |
+| `netdocs mcp init` | Write the [AI client files](../cms/mcp.md#setup) for the site. Existing files are kept. |
 | `netdocs new` | Scaffold a fully-annotated `appsettings.json` (all common options + doc links). |
 | `netdocs import` | Convert an existing `mkdocs.yml` into a Netdocs `appsettings.json`. |
 | `netdocs export` | Render a single markdown file as a standalone page to PDF, PNG and/or WebP. |
@@ -36,12 +40,15 @@ Usage:
 
 Writes a ready-to-edit `appsettings.json` with every common setting, sane defaults, and inline
 links back to this documentation. The file is JSONC — `//` comments and trailing commas are kept
-and parsed at build time, so you can leave the guidance in place.
+and parsed at build time, so you can leave the guidance in place. It also writes the
+[AI client files](../cms/mcp.md#setup) (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `AGENTS.md`, `CLAUDE.md`)
+next to it, keeping any that exist.
 
 ```bash
 netdocs new                    # writes ./appsettings.json
 netdocs new docs/appsettings.json
 netdocs new --force            # overwrite an existing file
+netdocs new --no-agent-files   # skip the AI client files
 ```
 
 Starting from scratch:
@@ -98,6 +105,8 @@ the numbers are comparable run to run rather than skewed by cache hits.
 | `--config <path>` | `-f` | Path to `appsettings.json` (default `./appsettings.json`). |
 | `--port <port>` | `-p` | Dev server port for `serve` (default `8000`). |
 | `--no-cms` | | `serve`: run without the [local CMS](../cms/index.md) and the in-page editor. |
+| `--no-mcp` | | `serve`: run without the [MCP endpoint](../cms/mcp.md) at `/__mcp`. |
+| `--read-only` | | `mcp`, `serve`: expose only the MCP tools that do not write files. |
 | `--clean` | | Remove existing output before building. |
 | `--no-cache` | | Ignore the incremental render cache and re-render every page. |
 | `--strict` | | Treat build warnings (including [validation](validation.md) problems, plugin/template errors) as failures. |

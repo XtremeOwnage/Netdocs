@@ -23,6 +23,8 @@ public static class CliApp
                 return await ImportAsync(args);
             case "new":
                 return await NewCommand.RunAsync(args);
+            case "mcp" when args.Length > 1 && args[1] == "init":
+                return McpInit(opts, args.Contains("--force"));
             case "export":
                 return await ExportAsync(args);
             case "--help" or "-h" or "help":
@@ -55,6 +57,11 @@ public static class CliApp
             builder.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "HH:mm:ss "; });
             builder.SetMinimumLevel(opts.Verbose ? LogLevel.Trace : LogLevel.Information);
             if (opts.Verbose) builder.AddFilter(null, LogLevel.Trace);
+            if (command == "mcp")
+            {
+                // stdout carries the protocol; logs go to stderr.
+                builder.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
+            }
             builder.AddProvider(new WarningCounterProvider(warnings));
         });
         var log = loggerFactory.CreateLogger("netdocs");
@@ -69,6 +76,7 @@ public static class CliApp
                 "deploy" => await DeployAsync(configPath, opts, loggerFactory, warnings),
                 "serve" => await ServeAsync(configPath, opts, loggerFactory),
                 "watch" => await WatchAsync(configPath, opts, loggerFactory),
+                "mcp" => await McpAsync(configPath, opts, loggerFactory),
                 _ => Unknown(log, command),
             };
         }
@@ -139,9 +147,41 @@ public static class CliApp
     private static async Task<int> ServeAsync(string configPath, CliOptions opts, ILoggerFactory loggerFactory)
     {
         var (config, buildOptions) = LoadConfig(configPath, opts, serve: true);
-        var server = new DevServer(configPath, config, buildOptions, BuildRegistry(), loggerFactory, opts.Port, cms: !opts.NoCms);
+        Netdocs.Core.Mcp.McpServer.Version = GetVersion();
+        var server = new DevServer(configPath, config, buildOptions, BuildRegistry(), loggerFactory, opts.Port, cms: !opts.NoCms,
+            mcp: config.Mcp.Enabled && !opts.NoMcp, mcpReadOnly: opts.ReadOnly || config.Mcp.ReadOnly, registryFactory: BuildRegistry);
         await server.RunAsync();
         return 0;
+    }
+
+    private static async Task<int> McpAsync(string configPath, CliOptions opts, ILoggerFactory loggerFactory)
+    {
+        Netdocs.Core.Mcp.McpServer.Version = GetVersion();
+        var (config, buildOptions) = LoadConfig(configPath, opts, serve: true);
+        if (!config.Mcp.Enabled)
+        {
+            Console.Error.WriteLine("The MCP server is turned off for this site (\"mcp\": { \"enabled\": false } in the config).");
+            return 1;
+        }
+        return await McpCommand.RunAsync(configPath, config, buildOptions, BuildRegistry, opts.ReadOnly || config.Mcp.ReadOnly, loggerFactory);
+    }
+
+    private static int McpInit(CliOptions opts, bool force)
+    {
+        var configPath = ResolveConfigPath(opts.ConfigPath);
+        if (configPath is null)
+        {
+            Console.Error.WriteLine("Could not find appsettings.json. Use --config <path> or run from the site directory.");
+            return 1;
+        }
+        PrintAgentFiles(Netdocs.Core.Mcp.AgentFiles.Write(Path.GetDirectoryName(configPath)!, Path.GetFileName(configPath), force));
+        return 0;
+    }
+
+    internal static void PrintAgentFiles(IReadOnlyList<Netdocs.Core.Mcp.AgentFileResult> results)
+    {
+        foreach (var r in results)
+            Console.WriteLine($"{Path.GetRelativePath(Directory.GetCurrentDirectory(), r.Path)}: {r.Action}");
     }
 
     private static async Task<int> WatchAsync(string configPath, CliOptions opts, ILoggerFactory loggerFactory)
@@ -357,6 +397,8 @@ public static class CliApp
                 case "--strict": opts.Strict = true; break;
                 case "--prod" or "--production": opts.Production = true; break;
                 case "--verbose" or "-v": opts.Verbose = true; break;
+                case "--no-mcp": opts.NoMcp = true; break;
+                case "--read-only": opts.ReadOnly = true; break;
             }
         }
         return opts;
@@ -371,9 +413,11 @@ public static class CliApp
               netdocs build [options]     Build the site to the output directory
               netdocs profile [options]   Build once and print a per-phase/plugin timing tree
               netdocs deploy [options]    Build, then publish to the configured deploy target
-              netdocs serve [options]     Serve with live reload and the local CMS (/__cms/)
+              netdocs serve [options]     Serve with live reload, the local CMS (/__cms/) and MCP (/__mcp)
               netdocs watch [options]     Publish daemon: poll a git remote and rebuild on push
-              netdocs new [path]           Scaffold an annotated appsettings.json
+              netdocs mcp [options]       MCP server on stdin/stdout for AI clients (no port)
+              netdocs mcp init [--force]  Write .mcp.json, .cursor/mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md for AI clients
+              netdocs new [path]           Scaffold an annotated appsettings.json and AI client files
               netdocs import [mkdocs.yml]  Convert an mkdocs.yml to appsettings.json
               netdocs export <file.md>     Render one page to PDF/PNG/WebP (see 'netdocs export --help')
               netdocs --version            Print the Netdocs version and exit
@@ -381,6 +425,7 @@ public static class CliApp
             New / import options:
                   --out <path>      Output appsettings.json path (import; default next to mkdocs.yml)
                   --force           Overwrite an existing appsettings.json
+                  --no-agent-files  new: skip .mcp.json, .cursor/mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md
 
             Options:
               -f, --config <path>   Path to appsettings.json (default ./appsettings.json)
@@ -388,6 +433,8 @@ public static class CliApp
                   --clean           Remove existing output before building
                   --no-cache        Ignore the incremental render cache (full re-render)
                   --no-cms          Serve without the local CMS and in-page editor (serve)
+                  --no-mcp          Serve without the MCP endpoint at /__mcp (serve)
+                  --read-only       Expose only the MCP tools that do not write files (mcp, serve)
                   --strict          Treat warnings (and plugin/template errors) as failures
                   --prod            Production build (enables prod-only plugins)
                   --drafts          Include 'draft: true' pages (default for serve only)
@@ -440,6 +487,8 @@ internal sealed class CliOptions
     public bool Strict { get; set; }
     public bool Production { get; set; }
     public bool Verbose { get; set; }
+    public bool NoMcp { get; set; }
+    public bool ReadOnly { get; set; }
 }
 
 /// <summary>Thread-safe counter of warning/error log entries, used to enforce strict mode.</summary>

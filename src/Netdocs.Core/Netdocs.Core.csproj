@@ -40,4 +40,10 @@
       <LogicalName>icons/icons.json.gz</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
+  <!-- Reference docs served to MCP clients by the read_docs tool. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\docs-site\docs\**\*.md">
+      <LogicalName>docs/$([System.String]::Copy('%(RecursiveDir)').Replace('\','/'))%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
 </Project>

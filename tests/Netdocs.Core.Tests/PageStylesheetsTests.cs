@@ -126,6 +126,7 @@ public class PageStylesheetsTests : IDisposable
     {
         foreach (var page in new[] { "index.md", "about.md", "guide/index.md", "guide/setup.md" })
             File.WriteAllText(Path.Combine(_docs, page), $"# {page}\n");
+        Assert.Equal(css, PageStylesheets.SiblingPath(md));
         File.WriteAllText(Path.Combine(_docs, css), ".page-rule { color: red; }");
 
         var config = new SiteConfig { ProjectRoot = _root, DocsDir = "docs", SiteDir = "site", SiteName = "Page CSS" };

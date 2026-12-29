@@ -15,6 +15,7 @@ Usage:
   netdocs serve [options]     Serve with live reload
   netdocs watch [options]     Publish daemon: poll a git remote and rebuild on push
   netdocs mcp [options]       MCP server on stdin/stdout for AI clients
+  netdocs mcp init [--force]  Write .mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md for AI clients
   netdocs new [path]           Scaffold an annotated appsettings.json
   netdocs import [mkdocs.yml]  Convert an mkdocs.yml to appsettings.json
   netdocs export <file.md>     Render one page to PDF/PNG/WebP (see 'netdocs export --help')
@@ -29,6 +30,7 @@ Usage:
 | `netdocs serve` | Kestrel dev server with file-watch rebuilds + WebSocket live reload, and the [local CMS](../cms/index.md) at `/__cms/`. |
 | `netdocs watch` | Long-running publish daemon: polls a git remote and rebuilds when the tracked branch advances. |
 | `netdocs mcp` | [MCP server](../cms/mcp.md) on stdin/stdout, for AI clients. |
+| `netdocs mcp init` | Write the [AI client files](../cms/mcp.md#setup) for the site. Existing files are kept. |
 | `netdocs new` | Scaffold a fully-annotated `appsettings.json` (all common options + doc links). |
 | `netdocs import` | Convert an existing `mkdocs.yml` into a Netdocs `appsettings.json`. |
 | `netdocs export` | Render a single markdown file as a standalone page to PDF, PNG and/or WebP. |
@@ -38,12 +40,15 @@ Usage:
 
 Writes a ready-to-edit `appsettings.json` with every common setting, sane defaults, and inline
 links back to this documentation. The file is JSONC — `//` comments and trailing commas are kept
-and parsed at build time, so you can leave the guidance in place.
+and parsed at build time, so you can leave the guidance in place. It also writes the
+[AI client files](../cms/mcp.md#setup) (`.mcp.json`, `.vscode/mcp.json`, `AGENTS.md`, `CLAUDE.md`)
+next to it, keeping any that exist.
 
 ```bash
 netdocs new                    # writes ./appsettings.json
 netdocs new docs/appsettings.json
 netdocs new --force            # overwrite an existing file
+netdocs new --no-agent-files   # skip the AI client files
 ```
 
 Starting from scratch:

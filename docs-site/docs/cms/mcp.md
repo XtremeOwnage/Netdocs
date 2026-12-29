@@ -18,6 +18,31 @@ Both expose the same tools. Git operations (commit, push, branches) are not expo
 
 ## Setup
 
+Run this in the site folder (next to `appsettings.json`):
+
+```bash
+netdocs mcp init
+```
+
+It writes the files AI clients read on their own:
+
+| File | Read by | Contents |
+|---|---|---|
+| `.mcp.json` | Claude Code, Cursor and other `mcpServers` clients | Registers `netdocs mcp` for the site. |
+| `.vscode/mcp.json` | VS Code | The same, in VS Code's format. |
+| `AGENTS.md` | Codex, Copilot, Cursor and other agents | Says the folder is a Netdocs site, to use the MCP tools and built-in blocks instead of raw HTML, and how to preview and check. |
+| `CLAUDE.md` | Claude Code | `@AGENTS.md`, which loads `AGENTS.md`. |
+
+Existing files are kept. The `netdocs` server entry is added to a JSON file that lacks it, and the
+Netdocs section is appended to an `AGENTS.md` or `CLAUDE.md` that lacks it. `--force` replaces an
+existing `netdocs` server entry. `netdocs new` writes the same files; pass `--no-agent-files` to skip
+them.
+
+When the site is in a subfolder of the repository, clients opened at the repository root do not see
+these files. Move them to the root and change the config path in the `args`.
+
+To register the server by hand:
+
 === "Claude Code"
 
     ```bash

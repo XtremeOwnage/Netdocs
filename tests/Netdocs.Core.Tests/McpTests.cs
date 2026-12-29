@@ -235,6 +235,40 @@ public sealed partial class McpTests : IDisposable
         Assert.Equal(ids, BlockCatalog.Blocks.Select(b => b.Id).ToList());
     }
 
+    [Fact]
+    public void Agent_files_are_created_once_and_existing_files_are_kept()
+    {
+        var first = AgentFiles.Write(_root, "appsettings.json", force: false);
+        Assert.All(first, r => Assert.Equal("created", r.Action));
+        var mcp = JsonNode.Parse(File.ReadAllText(Path.Combine(_root, ".mcp.json")))!;
+        Assert.Equal("mcp", mcp["mcpServers"]!["netdocs"]!["args"]![0]!.GetValue<string>());
+        Assert.Contains("${workspaceFolder}/appsettings.json", File.ReadAllText(Path.Combine(_root, ".vscode", "mcp.json")));
+        Assert.Contains("list_blocks", File.ReadAllText(Path.Combine(_root, "AGENTS.md")));
+        Assert.Equal("@AGENTS.md\n", File.ReadAllText(Path.Combine(_root, "CLAUDE.md")));
+
+        var second = AgentFiles.Write(_root, "appsettings.json", force: false);
+        Assert.All(second, r => Assert.StartsWith("kept", r.Action));
+        Assert.Single(Regex.Matches(File.ReadAllText(Path.Combine(_root, "AGENTS.md")), AgentFiles.Marker));
+    }
+
+    [Fact]
+    public void Agent_files_merge_into_existing_files()
+    {
+        File.WriteAllText(Path.Combine(_root, ".mcp.json"), "{\n  // mine\n  \"mcpServers\": { \"other\": { \"command\": \"x\" } }\n}\n");
+        File.WriteAllText(Path.Combine(_root, "AGENTS.md"), "# My rules\n\nBe brief.\n");
+        File.WriteAllText(Path.Combine(_root, "CLAUDE.md"), "Project notes.\n");
+
+        var results = AgentFiles.Write(_root, "site.json", force: false);
+        Assert.Equal("added netdocs server", results[0].Action);
+        var mcp = File.ReadAllText(Path.Combine(_root, ".mcp.json"));
+        Assert.Contains("// mine", mcp);
+        Assert.Contains("\"other\"", mcp);
+        Assert.Equal("site.json", JsonSpanEditor.Get(mcp, "mcpServers", "netdocs", "args")![2]!.GetValue<string>());
+        var agents = File.ReadAllText(Path.Combine(_root, "AGENTS.md"));
+        Assert.StartsWith("# My rules\n\nBe brief.\n\n" + AgentFiles.Marker, agents);
+        Assert.Equal("Project notes.\n\n@AGENTS.md\n", File.ReadAllText(Path.Combine(_root, "CLAUDE.md")));
+    }
+
     [GeneratedRegex(@"\{ id: '([^']+)'")]
     private static partial Regex TemplateId();
 }

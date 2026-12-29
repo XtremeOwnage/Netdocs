@@ -12,7 +12,7 @@ internal static class NewCommand
 
     public static async Task<int> RunAsync(string[] args)
     {
-        // netdocs new [path/to/appsettings.json] [--force]
+        // netdocs new [path/to/appsettings.json] [--force] [--no-agent-files]
         var target = args.Skip(1).FirstOrDefault(a => !a.StartsWith('-'))
             ?? Path.Combine(Directory.GetCurrentDirectory(), "appsettings.json");
         target = Path.GetFullPath(target);
@@ -27,6 +27,8 @@ internal static class NewCommand
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         await File.WriteAllTextAsync(target, Template);
         Console.WriteLine($"Wrote annotated config -> {target}");
+        if (!args.Contains("--no-agent-files"))
+            CliApp.PrintAgentFiles(Netdocs.Core.Mcp.AgentFiles.Write(Path.GetDirectoryName(target)!, Path.GetFileName(target), force: false));
         Console.WriteLine("Edit the values (siteName, siteUrl, repoUrl…), add your docs/ pages, then run: netdocs build");
         return 0;
     }

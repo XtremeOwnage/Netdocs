@@ -23,6 +23,8 @@ public static class CliApp
                 return await ImportAsync(args);
             case "new":
                 return await NewCommand.RunAsync(args);
+            case "mcp" when args.Length > 1 && args[1] == "init":
+                return McpInit(opts, args.Contains("--force"));
             case "export":
                 return await ExportAsync(args);
             case "--help" or "-h" or "help":
@@ -157,6 +159,24 @@ public static class CliApp
         Netdocs.Core.Mcp.McpServer.Version = GetVersion();
         var (config, buildOptions) = LoadConfig(configPath, opts, serve: true);
         return await McpCommand.RunAsync(configPath, config, buildOptions, BuildRegistry, opts.ReadOnly, loggerFactory);
+    }
+
+    private static int McpInit(CliOptions opts, bool force)
+    {
+        var configPath = ResolveConfigPath(opts.ConfigPath);
+        if (configPath is null)
+        {
+            Console.Error.WriteLine("Could not find appsettings.json. Use --config <path> or run from the site directory.");
+            return 1;
+        }
+        PrintAgentFiles(Netdocs.Core.Mcp.AgentFiles.Write(Path.GetDirectoryName(configPath)!, Path.GetFileName(configPath), force));
+        return 0;
+    }
+
+    internal static void PrintAgentFiles(IReadOnlyList<Netdocs.Core.Mcp.AgentFileResult> results)
+    {
+        foreach (var r in results)
+            Console.WriteLine($"{Path.GetRelativePath(Directory.GetCurrentDirectory(), r.Path)}: {r.Action}");
     }
 
     private static async Task<int> WatchAsync(string configPath, CliOptions opts, ILoggerFactory loggerFactory)
@@ -391,7 +411,8 @@ public static class CliApp
               netdocs serve [options]     Serve with live reload and the local CMS (/__cms/)
               netdocs watch [options]     Publish daemon: poll a git remote and rebuild on push
               netdocs mcp [options]       MCP server on stdin/stdout for AI clients
-              netdocs new [path]           Scaffold an annotated appsettings.json
+              netdocs mcp init [--force]  Write .mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md for AI clients
+              netdocs new [path]           Scaffold an annotated appsettings.json and AI client files
               netdocs import [mkdocs.yml]  Convert an mkdocs.yml to appsettings.json
               netdocs export <file.md>     Render one page to PDF/PNG/WebP (see 'netdocs export --help')
               netdocs --version            Print the Netdocs version and exit
@@ -399,6 +420,7 @@ public static class CliApp
             New / import options:
                   --out <path>      Output appsettings.json path (import; default next to mkdocs.yml)
                   --force           Overwrite an existing appsettings.json
+                  --no-agent-files  new: skip .mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md
 
             Options:
               -f, --config <path>   Path to appsettings.json (default ./appsettings.json)

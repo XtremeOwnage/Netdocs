@@ -16,10 +16,11 @@ public static class AgentFiles
 {
     public const string ServerName = "netdocs";
     public const string Marker = "<!-- netdocs:agents -->";
+    public const string EndMarker = "<!-- /netdocs:agents -->";
 
     /// <param name="projectRoot">Folder that holds the site's config file.</param>
     /// <param name="configFileName">The config file name, e.g. <c>appsettings.json</c>.</param>
-    /// <param name="force">Replace an existing <c>netdocs</c> server entry.</param>
+    /// <param name="force">Replace an existing <c>netdocs</c> server entry and the Netdocs section of <c>AGENTS.md</c>.</param>
     public static IReadOnlyList<AgentFileResult> Write(string projectRoot, string configFileName, bool force)
     {
         projectRoot = Path.GetFullPath(projectRoot);
@@ -41,7 +42,7 @@ public static class AgentFiles
                 ["command"] = "netdocs",
                 ["args"] = new JsonArray("mcp", "--config", "${workspaceFolder}/" + configFileName),
             }, force),
-            WriteMarkdown(Path.Combine(projectRoot, "AGENTS.md"), AgentsSection(configFileName), m => m.Contains(Marker, StringComparison.Ordinal)),
+            WriteAgents(Path.Combine(projectRoot, "AGENTS.md"), AgentsSection(configFileName), force),
             WriteMarkdown(Path.Combine(projectRoot, "CLAUDE.md"), "@AGENTS.md\n", m => m.Contains("AGENTS.md", StringComparison.Ordinal)),
         };
         return results;
@@ -68,6 +69,21 @@ public static class AgentFiles
         if (existing is not null && !force) return new AgentFileResult(path, "kept (already has a netdocs server)");
         CmsWorkspace.WriteText(path, JsonSpanEditor.Set(text, entry, section, ServerName));
         return new AgentFileResult(path, existing is null ? "added netdocs server" : "replaced netdocs server");
+    }
+
+    private static AgentFileResult WriteAgents(string path, string section, bool force)
+    {
+        var text = File.Exists(path) ? File.ReadAllText(path) : null;
+        var start = text?.IndexOf(Marker, StringComparison.Ordinal) ?? -1;
+        if (text is null || start < 0) return WriteMarkdown(path, section, _ => false);
+        if (!force) return new AgentFileResult(path, "kept (already set up)");
+        // Replace the section; files written before the end marker existed run to the end of the file.
+        var end = text.IndexOf(EndMarker, start, StringComparison.Ordinal);
+        var after = end < 0 ? "" : text[(end + EndMarker.Length)..].TrimStart('\r', '\n');
+        var updated = text[..start] + section + (after.Length > 0 ? "\n" + after : "");
+        if (updated == text) return new AgentFileResult(path, "kept (up to date)");
+        CmsWorkspace.WriteText(path, updated);
+        return new AgentFileResult(path, "updated Netdocs section");
     }
 
     private static AgentFileResult WriteMarkdown(string path, string content, Func<string, bool> hasIt)
@@ -104,8 +120,14 @@ public static class AgentFiles
         Converting an existing site: `read_docs` topic `cms/ai-authoring`, or the `convert_site` prompt.
         Without the MCP server: `netdocs build --strict`, `netdocs serve` (http://localhost:8000).
 
+        ## Where to find details
+
+        {FeatureMap.Sources}
+
         ## Feature map
 
         {FeatureMap.Table}
+        {EndMarker}
+
         """;
 }

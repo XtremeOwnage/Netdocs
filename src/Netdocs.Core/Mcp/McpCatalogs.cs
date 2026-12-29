@@ -123,6 +123,15 @@ public static class FeatureMap
         ["versioning"] = "A version selector for multi-version docs.",
     };
 
+    /// <summary>Where to look up Netdocs behavior, most efficient first.</summary>
+    public const string Sources = """
+        1. `read_docs` (MCP): every page of the Netdocs docs, bundled with the installed version; works offline. Topics are docs paths, e.g. `reference/grids`, `plugins/blog`, `setup/migrating-from-mkdocs`.
+        2. Without the MCP server, or for docs newer than the installed version: the same pages as plain markdown on GitHub, https://raw.githubusercontent.com/XtremeOwnage/Netdocs/main/docs-site/docs/<topic>.md. Page list: https://github.com/XtremeOwnage/Netdocs/tree/main/docs-site/docs
+        3. Source, when the docs don't answer it: https://github.com/XtremeOwnage/Netdocs. Plugins: `src/Netdocs.Plugins/<Name>Plugin.cs`. Markdown pipeline: `src/Netdocs.Core/Markdown/`. Config keys: `src/Netdocs.Abstractions/SiteConfig.cs`. Theme templates and CSS: `src/Netdocs.Theme.Material/`.
+        4. Rendered docs site, for viewing examples: https://xtremeownage.github.io/Netdocs/
+        Material for MkDocs docs are a last resort: Netdocs follows its conventions but differs in config format (appsettings.json, not mkdocs.yml) and plugin set.
+        """;
+
     /// <summary>Need → Netdocs feature. Shared by AGENTS.md and the MCP instructions.</summary>
     public const string Table = """
         | Need | Use | Not |

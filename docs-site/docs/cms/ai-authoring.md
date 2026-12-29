@@ -15,6 +15,21 @@ something Netdocs already has. It does this in three places:
   `review_site` and `check_site` report them on demand. Each finding names the built-in to use.
 - The `convert_site` and `author_page` MCP prompts give a step-by-step workflow.
 
+## Where agents look things up
+
+`AGENTS.md` and the MCP instructions list these, most efficient first:
+
+1. `read_docs`: every page of this site, bundled with the installed version. Works offline.
+2. Without the MCP server, or for docs newer than the installed version, the raw markdown on GitHub:
+   `https://raw.githubusercontent.com/XtremeOwnage/Netdocs/main/docs-site/docs/<topic>.md`. It is
+   plain text and smaller than the rendered pages.
+3. The [source](https://github.com/XtremeOwnage/Netdocs): plugins in `src/Netdocs.Plugins`, the
+   markdown pipeline in `src/Netdocs.Core/Markdown`, config keys in
+   `src/Netdocs.Abstractions/SiteConfig.cs`, theme templates in `src/Netdocs.Theme.Material`.
+4. This site, for viewing rendered examples.
+
+Material for MkDocs docs come last, since the config format and plugin set differ.
+
 ## Converting an existing site
 
 1. **Inventory.** Call `get_site`, `get_nav`, `list_plugins` and `list_blocks` to see what is set up

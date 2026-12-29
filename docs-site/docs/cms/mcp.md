@@ -50,7 +50,8 @@ It writes the files AI clients read on their own:
 
 Existing files are kept. The `netdocs` server entry is added to a JSON file that lacks it, and the
 Netdocs section is appended to an `AGENTS.md` or `CLAUDE.md` that lacks it. `--force` replaces an
-existing `netdocs` server entry. `netdocs new` writes the same files; pass `--no-agent-files` to skip
+existing `netdocs` server entry and the Netdocs section of `AGENTS.md` (run it after upgrading
+Netdocs). `netdocs new` writes the same files; pass `--no-agent-files` to skip
 them.
 
 When the site is in a subfolder of the repository, clients opened at the repository root do not see
@@ -112,7 +113,7 @@ Add `--read-only` to expose only the tools that do not write files.
 | `list_plugins` | Configured plugins with options, the other built-in plugins, and the docs topic for each. |
 | `list_blocks` | Markdown for the blocks the visual editor inserts (admonitions, tabs, grids, cards, code, Mermaid, math, timeline) and blocks from plugins. |
 | `search_icons` | Icon shortcodes such as `:material-rocket-launch:` from the bundled icon sets. |
-| `read_docs` | The Netdocs reference, plugin and CMS pages, bundled with the executable. |
+| `read_docs` | Every page of the Netdocs docs, bundled with the executable. |
 
 ### Review
 

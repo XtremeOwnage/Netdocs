@@ -210,6 +210,8 @@ public sealed partial class McpTests : IDisposable
 
         var topics = (await Call(server, "read_docs")).Value!["topics"]!.AsArray();
         Assert.Contains(topics, t => t!["topic"]!.GetValue<string>() == "reference/markdown-extensions");
+        Assert.Contains(topics, t => t!["topic"]!.GetValue<string>() == "setup/migrating-from-mkdocs");
+        Assert.Contains(topics, t => t!["topic"]!.GetValue<string>() == "index");
         var doc = await Call(server, "read_docs", new JsonObject { ["topic"] = "reference/markdown-extensions" });
         Assert.Contains("# Markdown extensions", doc.Text);
         Assert.True((await Call(server, "read_docs", new JsonObject { ["topic"] = "nope" })).IsError);
@@ -247,11 +249,21 @@ public sealed partial class McpTests : IDisposable
         var agents = File.ReadAllText(Path.Combine(_root, "AGENTS.md"));
         Assert.Contains("list_blocks", agents);
         Assert.Contains("| Collapsible / FAQ |", agents);
+        Assert.Contains("raw.githubusercontent.com/XtremeOwnage/Netdocs/main/docs-site/docs/", agents);
         Assert.Equal("@AGENTS.md\n", File.ReadAllText(Path.Combine(_root, "CLAUDE.md")));
 
         var second = AgentFiles.Write(_root, "appsettings.json", force: false);
         Assert.All(second, r => Assert.StartsWith("kept", r.Action));
         Assert.Single(Regex.Matches(File.ReadAllText(Path.Combine(_root, "AGENTS.md")), AgentFiles.Marker));
+
+        var agentsPath = Path.Combine(_root, "AGENTS.md");
+        File.WriteAllText(agentsPath, "# Mine\n\n" + AgentFiles.Marker + "\nold section\n" + AgentFiles.EndMarker + "\n\n## Kept\n");
+        var forced = AgentFiles.Write(_root, "appsettings.json", force: true);
+        Assert.Equal("updated Netdocs section", forced.Single(r => r.Path == agentsPath).Action);
+        var updated = File.ReadAllText(agentsPath);
+        Assert.StartsWith("# Mine\n\n" + AgentFiles.Marker, updated);
+        Assert.DoesNotContain("old section", updated);
+        Assert.EndsWith(AgentFiles.EndMarker + "\n\n## Kept\n", updated);
     }
 
     [Fact]

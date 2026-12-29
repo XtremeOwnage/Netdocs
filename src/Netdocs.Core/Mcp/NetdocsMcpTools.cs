@@ -39,6 +39,8 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
             Use move_page to rename or move pages (links and nav follow). Use render_page to preview, review_page / review_site to find hand-built HTML, and check_site at the end for broken links, anchors and remaining findings.
             Converting an existing site: the convert_site prompt or read_docs cms/ai-authoring. Git operations are not available.
 
+            Where to find details, most efficient first:
+            {FeatureMap.Sources}
             Feature map:
             {FeatureMap.Table}
             """;
@@ -113,7 +115,7 @@ public sealed class NetdocsMcpTools : IMcpToolProvider
             });
 
         yield return Tool("read_docs", "Read Netdocs docs",
-            "Netdocs reference, plugin and CMS documentation. Without a topic, lists the topics. Topics look like 'reference/markdown-extensions', 'reference/admonitions-and-tabs', 'reference/grids' or 'plugins/blog'.",
+            "The Netdocs documentation (every page of the docs site: setup, reference, plugins, CMS, development). Without a topic, lists the topics. Topics look like 'reference/markdown-extensions', 'reference/admonitions-and-tabs', 'reference/grids' or 'plugins/blog'.",
             Schema(("topic", Str("Topic to read. Omit to list topics."), false)),
             true, false, (a, _) =>
             {

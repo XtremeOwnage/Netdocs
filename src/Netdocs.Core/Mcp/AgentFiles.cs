@@ -67,6 +67,7 @@ public static class AgentFiles
             return new AgentFileResult(path, "skipped (not valid JSON)");
         }
         if (existing is not null && !force) return new AgentFileResult(path, "kept (already has a netdocs server)");
+        if (existing is not null && JsonNode.DeepEquals(existing, entry)) return new AgentFileResult(path, "kept (up to date)");
         CmsWorkspace.WriteText(path, JsonSpanEditor.Set(text, entry, section, ServerName));
         return new AgentFileResult(path, existing is null ? "added netdocs server" : "replaced netdocs server");
     }

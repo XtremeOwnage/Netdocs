@@ -149,7 +149,7 @@ public static class CliApp
         var (config, buildOptions) = LoadConfig(configPath, opts, serve: true);
         Netdocs.Core.Mcp.McpServer.Version = GetVersion();
         var server = new DevServer(configPath, config, buildOptions, BuildRegistry(), loggerFactory, opts.Port, cms: !opts.NoCms,
-            mcp: opts.Mcp, registryFactory: BuildRegistry);
+            mcp: config.Mcp.Enabled && !opts.NoMcp, mcpReadOnly: opts.ReadOnly || config.Mcp.ReadOnly, registryFactory: BuildRegistry);
         await server.RunAsync();
         return 0;
     }
@@ -158,7 +158,12 @@ public static class CliApp
     {
         Netdocs.Core.Mcp.McpServer.Version = GetVersion();
         var (config, buildOptions) = LoadConfig(configPath, opts, serve: true);
-        return await McpCommand.RunAsync(configPath, config, buildOptions, BuildRegistry, opts.ReadOnly, loggerFactory);
+        if (!config.Mcp.Enabled)
+        {
+            Console.Error.WriteLine("The MCP server is turned off for this site (\"mcp\": { \"enabled\": false } in the config).");
+            return 1;
+        }
+        return await McpCommand.RunAsync(configPath, config, buildOptions, BuildRegistry, opts.ReadOnly || config.Mcp.ReadOnly, loggerFactory);
     }
 
     private static int McpInit(CliOptions opts, bool force)
@@ -392,7 +397,7 @@ public static class CliApp
                 case "--strict": opts.Strict = true; break;
                 case "--prod" or "--production": opts.Production = true; break;
                 case "--verbose" or "-v": opts.Verbose = true; break;
-                case "--mcp": opts.Mcp = true; break;
+                case "--no-mcp": opts.NoMcp = true; break;
                 case "--read-only": opts.ReadOnly = true; break;
             }
         }
@@ -408,9 +413,9 @@ public static class CliApp
               netdocs build [options]     Build the site to the output directory
               netdocs profile [options]   Build once and print a per-phase/plugin timing tree
               netdocs deploy [options]    Build, then publish to the configured deploy target
-              netdocs serve [options]     Serve with live reload and the local CMS (/__cms/)
+              netdocs serve [options]     Serve with live reload, the local CMS (/__cms/) and MCP (/__mcp)
               netdocs watch [options]     Publish daemon: poll a git remote and rebuild on push
-              netdocs mcp [options]       MCP server on stdin/stdout for AI clients
+              netdocs mcp [options]       MCP server on stdin/stdout for AI clients (no port)
               netdocs mcp init [--force]  Write .mcp.json, .cursor/mcp.json, .vscode/mcp.json, AGENTS.md and CLAUDE.md for AI clients
               netdocs new [path]           Scaffold an annotated appsettings.json and AI client files
               netdocs import [mkdocs.yml]  Convert an mkdocs.yml to appsettings.json
@@ -428,8 +433,8 @@ public static class CliApp
                   --clean           Remove existing output before building
                   --no-cache        Ignore the incremental render cache (full re-render)
                   --no-cms          Serve without the local CMS and in-page editor (serve)
-                  --mcp             Also serve an MCP endpoint at /__mcp (serve)
-                  --read-only       Expose only the MCP tools that do not write files (mcp)
+                  --no-mcp          Serve without the MCP endpoint at /__mcp (serve)
+                  --read-only       Expose only the MCP tools that do not write files (mcp, serve)
                   --strict          Treat warnings (and plugin/template errors) as failures
                   --prod            Production build (enables prod-only plugins)
                   --drafts          Include 'draft: true' pages (default for serve only)
@@ -482,7 +487,7 @@ internal sealed class CliOptions
     public bool Strict { get; set; }
     public bool Production { get; set; }
     public bool Verbose { get; set; }
-    public bool Mcp { get; set; }
+    public bool NoMcp { get; set; }
     public bool ReadOnly { get; set; }
 }
 

@@ -7,7 +7,7 @@ using Netdocs.Core.Mcp;
 namespace Netdocs.Cli;
 
 /// <summary>
-/// The MCP Streamable HTTP endpoint <c>netdocs serve --mcp</c> hosts at <c>/__mcp</c>. Each POST
+/// The MCP Streamable HTTP endpoint <c>netdocs serve</c> hosts at <c>/__mcp</c>. Each POST
 /// carries one JSON-RPC message (or batch) and gets a JSON reply; no server-to-client stream is
 /// offered. Only localhost <c>Host</c> and <c>Origin</c> values are accepted, and the body must be
 /// <c>application/json</c>, so web pages open in a browser cannot call it.

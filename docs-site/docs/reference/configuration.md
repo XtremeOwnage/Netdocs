@@ -32,6 +32,7 @@ matter of translating keys to JSON.
 | `slugify` | object | — | [URL slug generation](#slugify) rules. |
 | `deploy` | object | — | [Deployment target](#deployment) configuration. |
 | `optimize` | object | — | [Output optimization](#optimization) toggles. |
+| `mcp` | object | `{ "enabled": true, "readOnly": false }` | [MCP server](../cms/mcp.md#turning-it-off) for AI clients. |
 
 ## Navigation
 

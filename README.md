@@ -180,7 +180,7 @@ for the full input reference.
 | Command | Description |
 |---|---|
 | `netdocs build` | Build the site to the configured output dir (`site_dir`). |
-| `netdocs serve` | Kestrel dev server with file-watch rebuilds + WebSocket live reload, and the local CMS at `/__cms/` (`--no-cms` to turn it off). `--mcp` adds an MCP endpoint at `/__mcp`. |
+| `netdocs serve` | Kestrel dev server with file-watch rebuilds + WebSocket live reload, and the local CMS at `/__cms/` (`--no-cms` to turn it off). MCP endpoint at `/__mcp` (`--no-mcp` to turn it off). |
 | `netdocs mcp` | MCP server on stdin/stdout for AI clients (`--read-only` for read tools only). |
 | `netdocs --version` | Print the installed Netdocs version and exit. |
 

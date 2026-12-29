@@ -45,6 +45,11 @@ public static class JsonConfigLoader
             Deploy = ParseDeploy(root.Get("deploy").AsMap()),
             Optimize = ParseOptimize(root.Get("optimize").AsMap()),
             Validation = ParseValidation(root.Get("validation").AsMap()),
+            Mcp = new McpConfig
+            {
+                Enabled = root.Get("mcp").AsMap().Get("enabled").AsBool(true),
+                ReadOnly = root.Get("mcp").AsMap().Get("readOnly").AsBool(false),
+            },
             ImportedDocs = ParseImportedDocs(root.Get("importedDocs").AsMap()),
         };
     }

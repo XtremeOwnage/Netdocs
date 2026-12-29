@@ -173,6 +173,13 @@ internal static class NewCommand
       "orphanPages": false
     },
 
+    // --- MCP server for AI clients ---------------------------------------------------
+    // Reference: {{DocsBase}}/cms/mcp/  — `netdocs mcp` (stdio) and /__mcp under `netdocs serve`.
+    "mcp": {
+      "enabled": true,
+      "readOnly": false   // true: only tools that do not write files
+    },
+
     // --- Deploy (optional) -----------------------------------------------------------
     // target: "none" | "filesystem" | "git" | "s3"  — run `netdocs deploy`.
     "deploy": {

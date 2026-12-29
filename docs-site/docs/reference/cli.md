@@ -27,7 +27,7 @@ Usage:
 |---|---|
 | `netdocs build` | Build the site to the configured output dir (`siteDir`). |
 | `netdocs profile` | Build once (cache-bypassed) and print a tree of where build time is spent. |
-| `netdocs serve` | Kestrel dev server with file-watch rebuilds + WebSocket live reload, and the [local CMS](../cms/index.md) at `/__cms/`. |
+| `netdocs serve` | Kestrel dev server with file-watch rebuilds + WebSocket live reload, the [local CMS](../cms/index.md) at `/__cms/`, and the [MCP endpoint](../cms/mcp.md) at `/__mcp`. |
 | `netdocs watch` | Long-running publish daemon: polls a git remote and rebuilds when the tracked branch advances. |
 | `netdocs mcp` | [MCP server](../cms/mcp.md) on stdin/stdout, for AI clients. |
 | `netdocs mcp init` | Write the [AI client files](../cms/mcp.md#setup) for the site. Existing files are kept. |
@@ -105,8 +105,8 @@ the numbers are comparable run to run rather than skewed by cache hits.
 | `--config <path>` | `-f` | Path to `appsettings.json` (default `./appsettings.json`). |
 | `--port <port>` | `-p` | Dev server port for `serve` (default `8000`). |
 | `--no-cms` | | `serve`: run without the [local CMS](../cms/index.md) and the in-page editor. |
-| `--mcp` | | `serve`: also serve the [MCP endpoint](../cms/mcp.md) at `/__mcp`. |
-| `--read-only` | | `mcp`: expose only the tools that do not write files. |
+| `--no-mcp` | | `serve`: run without the [MCP endpoint](../cms/mcp.md) at `/__mcp`. |
+| `--read-only` | | `mcp`, `serve`: expose only the MCP tools that do not write files. |
 | `--clean` | | Remove existing output before building. |
 | `--no-cache` | | Ignore the incremental render cache and re-render every page. |
 | `--strict` | | Treat build warnings (including [validation](validation.md) problems, plugin/template errors) as failures. |

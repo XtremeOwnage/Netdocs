@@ -343,6 +343,18 @@ public sealed partial class McpTests : IDisposable
         Assert.Equal(-32602, missing["error"]!["code"]!.GetValue<int>());
     }
 
+    [Fact]
+    public void Mcp_settings_default_on_and_can_be_turned_off()
+    {
+        var defaults = JsonConfigLoader.Load(_configPath).Mcp;
+        Assert.True(defaults.Enabled);
+        Assert.False(defaults.ReadOnly);
+        File.WriteAllText(_configPath, File.ReadAllText(_configPath).Replace("\"siteName\": \"Test site\",", "\"siteName\": \"Test site\", \"mcp\": { \"enabled\": false, \"readOnly\": true },"));
+        var off = JsonConfigLoader.Load(_configPath).Mcp;
+        Assert.False(off.Enabled);
+        Assert.True(off.ReadOnly);
+    }
+
     [GeneratedRegex(@"\{ id: '([^']+)'")]
     private static partial Regex TemplateId();
 }

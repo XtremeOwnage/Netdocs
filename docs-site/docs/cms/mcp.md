@@ -12,9 +12,23 @@ Netdocs includes a [Model Context Protocol](https://modelcontextprotocol.io/) se
 | Mode | Command | Transport |
 |---|---|---|
 | Standalone | `netdocs mcp` | stdio. The client starts the process. No port or running server. |
-| With the dev server | `netdocs serve --mcp` | Streamable HTTP at `http://localhost:8000/__mcp`. Works on the site you have open; changes trigger the normal rebuild and live reload. |
+| With the dev server | `netdocs serve` | Streamable HTTP at `http://localhost:8000/__mcp`. Works on the site you have open; changes trigger the normal rebuild and live reload. |
 
 Both expose the same tools. Git operations (commit, push, branches) are not exposed.
+
+## Turning it off
+
+```json
+"Netdocs": {
+  "mcp": {
+    "enabled": false,  // refuses netdocs mcp and leaves /__mcp out of netdocs serve
+    "readOnly": false  // true: only tools that do not write files
+  }
+}
+```
+
+`netdocs serve --no-mcp` turns the endpoint off for one run, and `--read-only` limits either mode to
+read tools.
 
 ## Setup
 
@@ -50,7 +64,7 @@ To register the server by hand:
     # stdio
     claude mcp add netdocs -- netdocs mcp --config /path/to/site/appsettings.json
 
-    # or, with netdocs serve --mcp running
+    # or, while netdocs serve is running
     claude mcp add --transport http netdocs http://localhost:8000/__mcp
     ```
 
@@ -154,6 +168,6 @@ file are kept.
 
 - All paths are limited to the site's project folder.
 - `netdocs mcp` only talks to the process that started it.
-- The `/__mcp` endpoint is off unless `--mcp` is given. It listens on localhost, refuses requests
+- The `/__mcp` endpoint listens on localhost only, refuses requests
   whose `Host` or `Origin` is not localhost, and only accepts `application/json`, so web pages open
   in a browser cannot call it.

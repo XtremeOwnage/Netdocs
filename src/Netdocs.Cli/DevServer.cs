@@ -29,6 +29,7 @@ public sealed class DevServer(
     int port,
     bool cms = false,
     bool mcp = false,
+    bool mcpReadOnly = false,
     Func<PluginRegistry>? registryFactory = null)
 {
     private readonly List<WebSocket> _clients = [];
@@ -47,7 +48,7 @@ public sealed class DevServer(
         {
             // The dev server owns the real build; check_site builds into a temp folder without the render cache.
             var scratch = new ScratchBuilder(configPath, options, registryFactory ?? (() => registry), NullLoggerFactory.Instance, useRenderCache: false);
-            _mcp = new McpHttpEndpoint(new McpServer(new NetdocsMcpTools(_site!, scratch, readOnly: false, ownsBuilds: false), loggerFactory), loggerFactory);
+            _mcp = new McpHttpEndpoint(new McpServer(new NetdocsMcpTools(_site!, scratch, readOnly: mcpReadOnly, ownsBuilds: false), loggerFactory), loggerFactory);
         }
         await RebuildAsync();
 
@@ -74,7 +75,7 @@ public sealed class DevServer(
         if (_cms is not null)
             _log.LogInformation("CMS at http://localhost:{Port}{Path}/ (turn off with --no-cms)", listenPort, CmsServer.BasePath);
         if (_mcp is not null)
-            _log.LogInformation("MCP server at http://localhost:{Port}{Path}", listenPort, McpHttpEndpoint.Path);
+            _log.LogInformation("MCP server at http://localhost:{Port}{Path} (turn off with --no-mcp or \"mcp\": {{ \"enabled\": false }})", listenPort, McpHttpEndpoint.Path);
         await app.RunAsync();
     }
 

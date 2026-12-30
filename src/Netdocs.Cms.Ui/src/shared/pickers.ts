@@ -220,6 +220,28 @@ export function openImagePicker(pagePath: string, initial: Partial<PickedImage> 
   });
 }
 
+/**
+ * Uploads pasted or dropped images next to the page (`<page folder>/images`, as the picker
+ * suggests) under names made from the page name and the time. Returns the saved docs paths.
+ */
+export async function uploadImages(pagePath: string, files: File[]): Promise<string[]> {
+  const folder = folderOf(pagePath) ? `${folderOf(pagePath)}/images` : 'images';
+  const page = (pagePath.split('/').pop() ?? 'image').replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '-') || 'image';
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+  const named = files.map((f, i) => {
+    const sub = f.type.split('/')[1]?.split('+')[0] ?? '';
+    const ext = sub === 'jpeg' ? 'jpg' : sub || (/\.([\w]+)$/.exec(f.name)?.[1] ?? 'png');
+    return new File([f], `${page}-${stamp}${files.length > 1 ? `-${i + 1}` : ''}.${ext.toLowerCase()}`, { type: f.type });
+  });
+  return (await api.upload(folder, named, false)).saved;
+}
+
+/** Markdown for an image uploaded without the picker. */
+export const uploadedImageMarkdown = (pagePath: string, path: string) =>
+  imageMarkdown({ path, src: relativePath(pagePath, path), alt: '', width: '', caption: '' });
+
 /** Markdown for a picked image: a plain image, or a figure when it has a caption. */
 export function imageMarkdown(img: PickedImage): string {
   const attrs = img.width ? `{ width="${img.width.replace(/\D/g, '')}" }` : '';

@@ -8,7 +8,9 @@ import {
   admonitionTypes, codeLanguages, formatAdmonition, formatFence, formatTabs, htmlToMarkdown, insertTemplates,
   needsSourceEditing, parseAdmonition, parseFence, parseTabs, richKinds,
 } from '../shared/markdown';
-import { imageMarkdown, openIconPicker, openImagePicker, openLinkPicker, pageTemplates, parseImageMarkdown } from '../shared/pickers';
+import {
+  imageMarkdown, openIconPicker, openImagePicker, openLinkPicker, pageTemplates, parseImageMarkdown, uploadedImageMarkdown, uploadImages,
+} from '../shared/pickers';
 import {
   formatExpr, formatTimeline, fromIsoDate, parseExpr, parseTimeline, pickerFormat, toIsoDate,
   type Timeline, type TimelineExclusion, type TimelineInput, type TimelineOutput,
@@ -508,6 +510,7 @@ function renderBlock(block: EditorBlock, index: number): HTMLElement {
     content.spellcheck = true;
     content.addEventListener('focus', () => showFormatBar(content));
     listKeys(content);
+    bindImagePaste(content, () => state?.page.path ?? '', (images, tail) => void splitForImages(block, images, tail));
     content.addEventListener('input', () => {
       wrapper.classList.add('ndcms-block--changed');
       updateStatus('Unsaved changes');
@@ -719,11 +722,128 @@ function bindBlockDrag(article: HTMLElement) {
   });
   document.addEventListener('paste', (e) => {
     if (!state || isTyping(document.activeElement)) return;
+    const images = imageFiles(e.clipboardData);
+    if (images) {
+      e.preventDefault();
+      const at = insertPosition();
+      void uploadPasted(state.page.path, images).then((md) => md && insertBlocks(at, md));
+      return;
+    }
     const text = e.clipboardData?.getData('text/plain') || copiedBlock;
     if (!text?.trim()) return;
     e.preventDefault();
     void insert(insertPosition(), text.trim(), false);
   });
+}
+
+// --- Pasted and dropped images ------------------------------------------------------------------
+
+/**
+ * The image files in a paste or drop, or null when there are none. Images that arrive only as
+ * `data:` URLs in pasted HTML (with no text around them) count too.
+ */
+function imageFiles(data: DataTransfer | null): (() => Promise<File[]>) | null {
+  if (!data) return null;
+  const files = [...data.files].filter((f) => f.type.startsWith('image/'));
+  if (files.length) return async () => files;
+  const html = data.getData('text/html');
+  if (!html || !/<img[^>]+src=["']?data:image\//i.test(html)) return null;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  if (doc.body.textContent?.trim()) return null;
+  const urls = [...doc.querySelectorAll('img')].map((i) => i.getAttribute('src') ?? '').filter((u) => u.startsWith('data:image/'));
+  if (!urls.length) return null;
+  return () => Promise.all(urls.map(async (u) => {
+    const blob = await (await fetch(u)).blob();
+    return new File([blob], 'image', { type: blob.type });
+  }));
+}
+
+/** Uploads pasted images and returns their markdown, or null after showing the error. */
+async function uploadPasted(pagePath: string, files: () => Promise<File[]>): Promise<string[] | null> {
+  updateStatus('Uploading image…');
+  try {
+    const saved = await uploadImages(pagePath, await files());
+    updateStatus(saved.length === 1 ? `Uploaded ${saved[0]}` : `Uploaded ${saved.length} images`, 'ok');
+    return saved.map((p) => uploadedImageMarkdown(pagePath, p));
+  } catch (e) {
+    alertError(e);
+    return null;
+  }
+}
+
+/**
+ * Pasting or dropping an image into a text block uploads it to the media folder instead of
+ * inlining it. `place` gets the image markdown and the HTML that followed the cursor, which has
+ * already been cut from `content`.
+ */
+function bindImagePaste(content: HTMLElement, pagePath: () => string, place: (images: string[], tail: string) => void) {
+  const handle = (e: Event, data: DataTransfer | null, range: Range | null) => {
+    const files = imageFiles(data);
+    if (!files) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void uploadPasted(pagePath(), files).then((images) => {
+      if (!images) return;
+      let tail = '';
+      if (range && content.contains(range.startContainer)) {
+        range.deleteContents();
+        const after = document.createRange();
+        after.setStart(range.startContainer, range.startOffset);
+        after.setEnd(content, content.childNodes.length);
+        const box = document.createElement('div');
+        box.append(after.extractContents());
+        tail = box.textContent?.trim() || box.querySelector('img') ? box.innerHTML : '';
+      }
+      place(images, tail);
+    });
+  };
+  content.addEventListener('paste', (e) => {
+    const sel = document.getSelection();
+    handle(e, e.clipboardData, sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null);
+  });
+  content.addEventListener('drop', (e) => {
+    const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null };
+    let range: Range | null = null;
+    const pos = doc.caretPositionFromPoint?.(e.clientX, e.clientY);
+    if (pos) {
+      range = document.createRange();
+      range.setStart(pos.offsetNode, pos.offset);
+    } else {
+      range = document.caretRangeFromPoint?.(e.clientX, e.clientY) ?? null;
+    }
+    handle(e, e.dataTransfer, range);
+  });
+}
+
+/** Splits a text block around pasted images: text before, the images, then text after. */
+async function splitForImages(block: EditorBlock, images: string[], tail: string) {
+  if (!state) return;
+  syncRichBlocks();
+  const tailMd = tail ? htmlToMarkdown(tail).trim() : '';
+  const at = state.blocks.indexOf(block);
+  if (at < 0) return;
+  const empty = !block.source.trim();
+  await insertBlocks(at + 1, [...images, ...(tailMd ? [tailMd] : [])], empty ? block : undefined);
+}
+
+/** Inserts several blocks at once, optionally dropping `replace` (an emptied block). */
+async function insertBlocks(position: number, markdown: string[], replace?: EditorBlock) {
+  if (!state) return;
+  syncRichBlocks();
+  const blocks: EditorBlock[] = markdown.map((md) => ({ original: null, kind: 'new', source: md, html: '', changed: true, rich: false }));
+  try {
+    await Promise.all(blocks.map(renderSource));
+  } catch (e) {
+    alertError(e);
+    return;
+  }
+  state.blocks.splice(position, 0, ...blocks);
+  const gone = replace ? state.blocks.indexOf(replace) : -1;
+  if (gone >= 0) state.blocks.splice(gone, 1);
+  const last = blocks[blocks.length - 1];
+  activeIndex = state.blocks.indexOf(last);
+  renderBlocks();
+  last.el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 /** True when keys go into a text field or editable block rather than to the page. */
@@ -2023,6 +2143,20 @@ function blockList(markdown: string, pagePath: string): RichArea {
     else if (!isImage) edit(it);
   };
 
+  /** Splits a text item around pasted images: text before, the images, then text after. */
+  const splitItem = async (it: NestedItem, images: string[], tail: string) => {
+    sync();
+    const tailMd = tail ? htmlToMarkdown(tail).trim() : '';
+    const added: NestedItem[] = [...images, ...(tailMd ? [tailMd] : [])].map((md) => ({ source: md, kind: 'new', html: '', rich: false }));
+    try { await Promise.all(added.map(render)); } catch (e) { alertError(e); return; }
+    const at = items.indexOf(it);
+    if (at < 0) return;
+    items.splice(at + 1, 0, ...added);
+    if (!it.source.trim()) items.splice(at, 1);
+    draw();
+    changed();
+  };
+
   const move = (i: number, delta: number) => {
     const j = i + delta;
     if (j < 0 || j >= items.length) return;
@@ -2063,6 +2197,7 @@ function blockList(markdown: string, pagePath: string): RichArea {
       content.spellcheck = true;
       content.addEventListener('focus', () => showFormatBar(content, wrap));
       listKeys(content);
+      bindImagePaste(content, () => pagePath, (images, tail) => void splitItem(it, images, tail));
       content.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('a')) e.preventDefault(); });
     } else {
       wrap.addEventListener('click', (e) => {

@@ -123,6 +123,10 @@ The image panel shows a preview and edits everything about the image: the file (
 new upload), alt text, a caption, width, placement (inline or floated left or right with the text
 wrapping beside it), a tooltip, and a link the image opens, optionally in a new tab.
 
+Pasting or dropping an image into a text block uploads it to the `images` folder next to the page
+(named after the page and the time) and adds it as an image block. Text after the cursor moves to a
+new block below the image.
+
 ^^^
 ![The image panel with preview, alt text, caption, size, placement and link fields](../assets/cms/image.webp)
 ^^^ Captions are written with the figure syntax described below.
